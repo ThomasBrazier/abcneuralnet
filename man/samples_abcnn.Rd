@@ -10,8 +10,15 @@ samples_abcnn(object)
 \item{object}{an \code{abcnn} R6 class object}
 }
 \value{
-a \code{data.frame} with sample sizes
+a \code{data.frame} with one row per sample set, an integer \code{Size} column
+and a \code{Proportion} column that is \code{NA} for the sets which are not defined as
+a proportion of the simulations
 }
 \description{
 The function returns all the sample sizes of training, testing, evaluation, conformal prediction and observed for an \code{abcnn} object.
+}
+\details{
+The sizes are the ones the \code{dataloader()} method builds: the evaluation and
+testing sets are proportions of all the simulations, and the training set is
+whatever is left once they and the conformal calibration set are taken out.
 }

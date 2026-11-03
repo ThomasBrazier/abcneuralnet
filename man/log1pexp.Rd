@@ -17,4 +17,12 @@ a tensor with values corrected with the log1pexp trick
 \description{
 This is a more stable version of log(1 + exp(x)). Note that log(1 + exp(x)) is approximately equal to x when x is large enough.
 See https://stackoverflow.com/questions/60903821/how-to-prevent-inf-while-working-with-exponential for details
+
+Delegates to \code{torch::nnf_softplus()}, a single fused primitive with its own analytic
+backward pass. A \code{torch_where(x < threshold, log1p(exp(x)), x)} composition looks
+equivalent but is not: \code{torch_where} evaluates both branches, so for \verb{x >> threshold},
+\code{exp(x)} overflows to \code{Inf}, and even though the forward value is correctly discarded,
+the backward pass still multiplies that branch's \code{NaN} gradient by a zero mask
+(\code{0 * NaN = NaN}), silently poisoning every parameter gradient. \code{nnf_softplus()} has no
+such branch-and-select composition, so this can't happen regardless of how large \code{x} gets.
 }

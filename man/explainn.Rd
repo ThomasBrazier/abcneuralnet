@@ -32,6 +32,12 @@ All the methods used in explain are implemented in the \code{innsight} R package
 
 See \verb{https://bips-hb.github.io/innsight/} for details.
 
+For \verb{monte carlo dropout}, \verb{gaussian monte carlo dropout}, \verb{concrete dropout} and
+\verb{deep ensemble}, attributions explain the mean (mu) prediction head only. The aleatoric
+log-variance head is never explained: a summary statistic with a low importance score for
+the mean can still be the one driving a high aleatoric uncertainty for that sample, and this
+method will not surface that.
+
 The network is trained on scaled targets (see \code{scale_target} in \code{abcnn}), so raw attributions
 are expressed in units of the scaled target, which differ between parameters and between scaling
 methods. By default, \code{run()} rescales them to a common scale, the fraction of each parameter's
@@ -50,7 +56,7 @@ prior range, so that they are comparable across parameters. See the \code{output
 
 \item{\code{parameters}}{names of the parameter to infer}
 
-\item{\code{ensemble_num_model}}{index of the model when the network is a deep ensemble}
+\item{\code{ensemble_num_model}}{index of the (single) ensemble member explained when the network is a deep ensemble; results are not averaged across members}
 
 \item{\code{scale_input}}{the \code{abcnn$scale_input} slot from the \code{abcnn} input object}
 
@@ -74,7 +80,7 @@ prior range, so that they are comparable across parameters. See the \code{output
 
     \item{\code{parameters}}{names of the parameters to estimate (output dimensions)}
 
-    \item{\code{ensemble_num_model}}{index of the model to explain in Deep Ensemble (default is first model)}
+    \item{\code{ensemble_num_model}}{index of the single ensemble member explained in Deep Ensemble (default is first model); results are not averaged across members}
 
     \item{\code{scale_input}}{method used to scale input dimensions}
 
@@ -120,7 +126,7 @@ prior range, so that they are comparable across parameters. See the \code{output
     \describe{
       \item{\code{x}}{an \code{abcnn} model}
       \item{\code{method}}{the explainability method to use (see \code{innsight} for details) (defauls is \code{cw})}
-      \item{\code{ensemble_num_model}}{index of the model to explain in Deep Ensemble (default is first model)}
+      \item{\code{ensemble_num_model}}{index of the single ensemble member to explain in Deep Ensemble (default is first model); results are not averaged across members}
     }
     \if{html}{\out{</div>}}
   }
@@ -168,7 +174,6 @@ Note: For the model-agnostic methods, only models with a single input and output
 The dataset to which the method is to be applied. These must have the same format as the input data of the passed model and has to be either matrix, an array, a data.frame or a torch_tensor.
 Note: For the model-agnostic methods, only models with a single input and output layer is allowed!}
       \item{\code{method}}{The method to run. Change the method specified in \code{new()}}
-
       \item{\code{output_scale}}{The scale on which attributions are reported, so that they are
 comparable across parameters whatever their \code{scale_target} (ignored for Tabnet-ABC):
 \itemize{
@@ -183,6 +188,18 @@ These are not comparable across parameters with different \code{scale_target} or
 }}
     }
     \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    The network predicts the scaled target \code{z = f(x)}, and the parameter is \code{theta = g(z)},
+with \code{g} the backward transform of \code{scaler()}. By the chain rule
+\verb{d theta / dx = g'(z) * dz / dx}, so \code{prior_range} multiplies the attributions of each
+parameter by \verb{|g'(z)| / (max - min)} (see \code{scaler_grad()}). The factor is constant, and the
+rescaling exact, for the affine scalings (\code{none}, \code{minmax}, \code{robustscaler},
+\code{normalization}). For \code{log} and \code{logit} it is a local linearisation evaluated at each
+sample's prediction; for \code{cw}, which uses no data, it is evaluated at the median of the
+scaled training targets instead. With \code{relative}, the factor \verb{g'(z)} is shared by all
+summary statistics of a sample and cancels out, so gradient-based results are invariant
+to \code{scale_target} without linearisation.
   }
 }
 

@@ -345,6 +345,16 @@ The variable importances are the one computed with \code{tabnet}.}
     \item{\code{overall_uncertainty}}{overall uncertainty \code{sqrt(var_epistemic + var_aleatoric)}, in the scaled space.
 Use \code{predictions()} to obtain uncertainties and credible intervals on the original parameter scale.}
 
+    \item{\code{epistemic_covariance}}{array \verb{[n_obs, d, d]} of epistemic covariance matrices (scaled space)}
+
+    \item{\code{aleatoric_covariance}}{array \verb{[n_obs, d, d]} of aleatoric covariance matrices (diagonal, scaled space)}
+
+    \item{\code{overall_covariance}}{array \verb{[n_obs, d, d]}, sum of the epistemic and aleatoric covariances}
+
+    \item{\code{joint_epistemic_conformal_quantile}}{scalar conformal quantile of the joint (Mahalanobis) score based on the epistemic covariance}
+
+    \item{\code{joint_overall_conformal_quantile}}{scalar conformal quantile of the joint (Mahalanobis) score based on the overall covariance}
+
     \item{\code{epistemic_conformal_quantile}}{conformal quantile of epistemic uncertainty calibrated with conformal prediction}
 
     \item{\code{overall_conformal_quantile}}{conformal quantile of overall uncertainty calibrated with conformal prediction}
@@ -385,6 +395,7 @@ Use \code{predictions()} to obtain uncertainties and credible intervals on the o
     \item \href{#method-abcnn-predict}{\code{abcnn$predict()}}
     \item \href{#method-abcnn-dataloader}{\code{abcnn$dataloader()}}
     \item \href{#method-abcnn-conformal_prediction}{\code{abcnn$conformal_prediction()}}
+    \item \href{#method-abcnn-joint_predictions}{\code{abcnn$joint_predictions()}}
     \item \href{#method-abcnn-predictions}{\code{abcnn$predictions()}}
     \item \href{#method-abcnn-summary}{\code{abcnn$summary()}}
     \item \href{#method-abcnn-plot_training}{\code{abcnn$plot_training()}}
@@ -554,13 +565,62 @@ Build and return a dataloader object
 }
 
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-abcnn-joint_predictions"></a>}}
+\if{latex}{\out{\hypertarget{method-abcnn-joint_predictions}{}}}
+\subsection{\code{abcnn$joint_predictions()}}{
+  Joint conformal region for all the parameters
+  \subsection{Usage}{
+    \if{html}{\out{<div class="r">}}
+    \preformatted{abcnn$joint_predictions(type = c("overall", "epistemic"), theta_true = NULL)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{type}}{\code{"overall"} (default) or \code{"epistemic"}}
+      \item{\code{theta_true}}{optional matrix/data frame (samples x parameters, original scale, same
+columns as \code{theta}) of true values. When given, the column \code{covered} tells if
+each true vector lies in the ellipsoid. Membership is evaluated in the scaled space,
+where the region was calibrated.}
+    }
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Details}{
+    The region for observed sample \code{x} is the ellipsoid
+\verb{\{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2\}} in the scaled space,
+where \code{q} is the joint conformal quantile (\code{joint_overall_conformal_quantile}
+or \code{joint_epistemic_conformal_quantile}). It has marginal coverage
+of at least \code{credible_interval_p} for the whole parameter vector (not
+conditional on \code{x}). \code{V(x)} combines the full epistemic covariance of the
+parameters with a diagonal aleatoric part.
+  }
+  \subsection{Returns}{
+    a \code{data.frame} with one row per observed sample: \code{sample}, \code{mahalanobis}
+(score of \code{theta_true}, if provided), \code{covered} (if provided), and for each parameter
+the \verb{<name>_box_lower} / \verb{<name>_box_upper} bounds of the smallest axis-aligned
+box containing the ellipsoid (original scale, not clipped to the prior).
+  }
+}
+
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-abcnn-predictions"></a>}}
 \if{latex}{\out{\hypertarget{method-abcnn-predictions}{}}}
 \subsection{\code{abcnn$predictions()}}{
   Returns a tidy data frame with predictions, uncertainties and credible intervals
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
-    \preformatted{abcnn$predictions()}
+    \preformatted{abcnn$predictions(clip_to_prior = TRUE)}
+    \if{html}{\out{</div>}}
+  }
+  \subsection{Arguments}{
+    \if{html}{\out{<div class="arguments">}}
+    \describe{
+      \item{\code{clip_to_prior}}{logical (default \code{TRUE}). Whether the six interval-endpoint
+columns (\code{epistemic_conformal_lower/upper}, \code{overall_conformal_lower/upper},
+\code{posterior_lower_ci}/\code{posterior_upper_ci}) are clipped to \verb{[prior_lower, prior_upper]}
+(the empirical min/max of the training simulations, i.e. \code{self$prior_lower}/
+\code{self$prior_upper}), per parameter. See \code{Details}.}
+    }
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
@@ -572,8 +632,25 @@ space in which the network was trained, and only then mapped back one
 endpoint at a time. Because every scaling method is monotone increasing,
 this preserves the conformal coverage guarantee exactly. It also means
 that under the non-linear \code{log} and \code{logit} scalings the intervals are
-asymmetric around \code{predictive_mean}, and that they always stay within the
-support implied by the scaling.
+asymmetric around \code{predictive_mean}.
+
+Since a parameter lies almost surely within its prior support, intersecting
+an interval with that support never reduces its coverage, and only removes
+impossible values (e.g. a negative lower bound for a \code{minmax}-scaled rate).
+When \code{clip_to_prior = TRUE} (the default), the six interval-endpoint columns
+listed below are clipped this way; the unclipped values are always kept
+available under a \verb{_raw} suffix (e.g. \code{overall_conformal_lower_raw}) for
+diagnostics. \code{predictive_mean} and \code{posterior_median} are never clipped: the
+coverage argument applies to intervals, not point estimates, and a point
+estimate that falls outside the prior support is itself a useful signal of
+a poorly calibrated model that clipping would otherwise hide. One
+consequence: if that happens, a clipped interval may no longer bracket the
+(unclipped) point estimate — again, a diagnostic to investigate, not a bug.
+Note also that \code{prior_lower}/\code{prior_upper} are the \emph{empirical} min/max of
+the training simulations, not necessarily the analytically exact prior
+bounds, so this is coverage-preserving up to the (typically negligible, for
+a realistically sized reference table) chance that a held-out true value
+falls outside the observed training range.
 
 The columns returned are:
 \itemize{
@@ -590,6 +667,10 @@ credible interval based on the epistemic uncertainty alone
 credible interval based on the overall uncertainty
 \item \code{posterior_median}, \code{posterior_lower_ci}, \code{posterior_upper_ci} quantiles of
 the sampled posterior (\code{NA} for \verb{deep ensemble}, which does not draw posterior samples)
+\item \code{epistemic_conformal_lower_raw}, \code{epistemic_conformal_upper_raw},
+\code{overall_conformal_lower_raw}, \code{overall_conformal_upper_raw},
+\code{posterior_lower_ci_raw}, \code{posterior_upper_ci_raw} the same six interval
+endpoints above, always unclipped, regardless of \code{clip_to_prior}
 }
 
 The four conformal columns are \code{NA} for \code{tabnet-abc}, which does not
@@ -649,7 +730,8 @@ mean on the original scale.
     \preformatted{abcnn$plot_prediction(
   uncertainty_type = "conformal",
   epistemic_uncertainty = TRUE,
-  plot_type = "line"
+  plot_type = "line",
+  clip_to_prior = TRUE
 )}
     \if{html}{\out{</div>}}
   }
@@ -660,12 +742,16 @@ mean on the original scale.
 the \code{uncertainty} estimated (square root of the variance) or the \verb{posterior quantile}, that are credible intervals
 computed on the distribution of posteriors.
 The \code{conformal} and \verb{posterior quantile} bounds are obtained by transforming the interval endpoints back to the
-original scale, so they are exact under any scaling method and always remain within the support of the parameter.
-The \code{uncertainty} band is a symmetric \verb{mean +/- sd} band built from a delta-method approximation of the standard
-deviation; under the non-linear \code{log} and \code{logit} scalings it is only a local linearisation and may extend beyond
-that support.}
+original scale, so they are exact under any scaling method. The \code{uncertainty} band is a symmetric \verb{mean +/- sd}
+band built from a delta-method approximation of the standard deviation; under the non-linear \code{log} and \code{logit}
+scalings it is only a local linearisation. With \code{clip_to_prior = TRUE} (the default), all three bands are
+clipped to the parameter's prior support; see \code{predictions()}.}
       \item{\code{epistemic_uncertainty}}{logical. Whether to plot the epistemic uncertainty in addition to overall uncertainty.}
       \item{\code{plot_type}}{The type of plot, whether a \code{line} or \code{errorbar} around points}
+      \item{\code{clip_to_prior}}{logical (default \code{TRUE}). Whether the plotted bounds are clipped to
+the prior support (\code{self$prior_lower}/\code{self$prior_upper}). See \code{predictions()}. Applies to
+all three \code{uncertainty_type} values, including \code{uncertainty}, whose \verb{mean +/- sd} band is
+not otherwise guaranteed to stay within that support.}
     }
     \if{html}{\out{</div>}}
   }
@@ -682,7 +768,8 @@ that support.}
   sample = 1,
   prior = TRUE,
   uncertainty_type = "conformal",
-  epistemic_uncertainty = TRUE
+  epistemic_uncertainty = TRUE,
+  clip_to_prior = TRUE
 )}
     \if{html}{\out{</div>}}
   }
@@ -695,11 +782,15 @@ that support.}
 the \code{uncertainty} estimated (square root of the variance) or the \verb{posterior quantile}, that are credible intervals
 computed on the distribution of posteriors.
 The \code{conformal} and \verb{posterior quantile} bounds are obtained by transforming the interval endpoints back to the
-original scale, so they are exact under any scaling method and always remain within the support of the parameter.
-The \code{uncertainty} band is a symmetric \verb{mean +/- sd} band built from a delta-method approximation of the standard
-deviation; under the non-linear \code{log} and \code{logit} scalings it is only a local linearisation and may extend beyond
-that support.}
+original scale, so they are exact under any scaling method. The \code{uncertainty} band is a symmetric \verb{mean +/- sd}
+band built from a delta-method approximation of the standard deviation; under the non-linear \code{log} and \code{logit}
+scalings it is only a local linearisation. With \code{clip_to_prior = TRUE} (the default), all three bands are
+clipped to the parameter's prior support; see \code{predictions()}.}
       \item{\code{epistemic_uncertainty}}{logical. Whether to plot the epistemic uncertainty in addition to overall uncertainty.}
+      \item{\code{clip_to_prior}}{logical (default \code{TRUE}). Whether the plotted bounds are clipped to
+the prior support (\code{self$prior_lower}/\code{self$prior_upper}). See \code{predictions()}. Applies to
+all three \code{uncertainty_type} values, including \code{uncertainty}, whose \verb{mean +/- sd} band is
+not otherwise guaranteed to stay within that support.}
     }
     \if{html}{\out{</div>}}
   }
