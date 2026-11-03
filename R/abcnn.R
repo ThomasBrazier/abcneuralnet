@@ -2063,7 +2063,7 @@ abcnn = R6::R6Class("abcnn",
     #' Plot predicted values and their credible intervals
     #'
     #' @param uncertainty_type The type of uncertainty to plot, whether `conformal` credible intervals (default),
-    #' the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
+    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `joint_predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
     #' computed on the distribution of posteriors.
     #' The `conformal` and `posterior quantile` bounds are obtained by transforming the interval endpoints back to the
     #' original scale, so they are exact under any scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
@@ -2085,7 +2085,7 @@ abcnn = R6::R6Class("abcnn",
       # `conformal` is the default, so a user who never asked for it would
       # otherwise get an empty plot: the conformal columns are all `NA` for
       # `tabnet-abc`, which does not support conformal prediction.
-      if (self$method == "tabnet-abc" && uncertainty_type == "conformal") {
+      if (self$method == "tabnet-abc" && uncertainty_type %in% c("conformal", "joint conformal")) {
         warning("Conformal prediction is not available for 'tabnet-abc'. ",
                 "Plotting the 'posterior quantile' credible intervals instead.")
         uncertainty_type = "posterior quantile"
@@ -2142,6 +2142,22 @@ abcnn = R6::R6Class("abcnn",
 
           df_predicted$ci_e_upper = df_predicted$epistemic_conformal_upper
           df_predicted$ci_e_lower = df_predicted$epistemic_conformal_lower
+
+          df_predicted$mean = df_predicted$predictive_mean
+        }
+
+        if (uncertainty_type == "joint conformal") {
+          # Bounding box of the joint (Mahalanobis) ellipsoid, per parameter
+          overall_box = joint_box_long(self$joint_predictions("overall"), self$theta_names,
+                                       self$prior_lower, self$prior_upper, clip_to_prior)
+          epistemic_box = joint_box_long(self$joint_predictions("epistemic"), self$theta_names,
+                                         self$prior_lower, self$prior_upper, clip_to_prior)
+
+          df_predicted$ci_overall_upper = overall_box$upper
+          df_predicted$ci_overall_lower = overall_box$lower
+
+          df_predicted$ci_e_upper = epistemic_box$upper
+          df_predicted$ci_e_lower = epistemic_box$lower
 
           df_predicted$mean = df_predicted$predictive_mean
         }
@@ -2207,7 +2223,7 @@ abcnn = R6::R6Class("abcnn",
     #' @param sample Index of the sample to plot
     #' @param prior logical, whether to plot the prior underneath the posterior and prediction
     #' @param uncertainty_type The type of uncertainty to plot, whether `conformal` credible intervals (default),
-    #' the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
+    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `joint_predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
     #' computed on the distribution of posteriors.
     #' The `conformal` and `posterior quantile` bounds are obtained by transforming the interval endpoints back to the
     #' original scale, so they are exact under any scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
@@ -2232,7 +2248,7 @@ abcnn = R6::R6Class("abcnn",
       # `conformal` is the default, so a user who never asked for it would
       # otherwise get an empty plot: the conformal columns are all `NA` for
       # `tabnet-abc`, which does not support conformal prediction.
-      if (self$method == "tabnet-abc" && uncertainty_type == "conformal") {
+      if (self$method == "tabnet-abc" && uncertainty_type %in% c("conformal", "joint conformal")) {
         warning("Conformal prediction is not available for 'tabnet-abc'. ",
                 "Plotting the 'posterior quantile' credible intervals instead.")
         uncertainty_type = "posterior quantile"
@@ -2270,6 +2286,20 @@ abcnn = R6::R6Class("abcnn",
 
           tidy_predictions$ci_e_upper = tidy_predictions$epistemic_conformal_upper
           tidy_predictions$ci_e_lower = tidy_predictions$epistemic_conformal_lower
+        }
+
+        if (uncertainty_type == "joint conformal") {
+          # Bounding box of the joint (Mahalanobis) ellipsoid, per parameter
+          overall_box = joint_box_long(self$joint_predictions("overall"), self$theta_names,
+                                       self$prior_lower, self$prior_upper, clip_to_prior)
+          epistemic_box = joint_box_long(self$joint_predictions("epistemic"), self$theta_names,
+                                         self$prior_lower, self$prior_upper, clip_to_prior)
+
+          tidy_predictions$ci_upper = overall_box$upper
+          tidy_predictions$ci_lower = overall_box$lower
+
+          tidy_predictions$ci_e_upper = epistemic_box$upper
+          tidy_predictions$ci_e_lower = epistemic_box$lower
         }
 
         if (uncertainty_type == "posterior quantile") {

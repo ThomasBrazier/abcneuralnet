@@ -120,3 +120,20 @@ test_that("joint_predictions fails clearly when no joint region exists", {
 
   expect_error(abc$joint_predictions(), "No joint conformal region")
 })
+
+
+test_that("joint_box_long is parameter-major and clips to the prior", {
+  joint = data.frame(sample = 1:2,
+                     a_box_lower = c(-1, 0.2), a_box_upper = c(0.5, 2),
+                     b_box_lower = c(1, 2), b_box_upper = c(3, 4))
+
+  out = joint_box_long(joint, c("a", "b"), c(a = 0, b = 0), c(a = 1, b = 10))
+
+  expect_equal(out$parameter, c("a", "a", "b", "b"))
+  expect_equal(out$sample, c(1, 2, 1, 2))
+  expect_equal(out$lower, c(0, 0.2, 1, 2))
+  expect_equal(out$upper, c(0.5, 1, 3, 4))
+
+  unclipped = joint_box_long(joint, c("a", "b"), clip = FALSE)
+  expect_equal(unclipped$lower[1], -1)
+})

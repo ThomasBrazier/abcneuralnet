@@ -423,6 +423,36 @@ diag_covariance = function(variance) {
 }
 
 
+#' Joint conformal box bounds in the tidy layout of `predictions()`
+#'
+#' @description
+#' Reshapes the wide `<name>_box_lower` / `<name>_box_upper` columns of
+#' `joint_predictions()` to one row per sample and parameter, in the same row
+#' order as `predictions()` (parameter-major), and optionally clips them to the prior support.
+#'
+#' @param joint output of `abcnn$joint_predictions()`
+#' @param theta_names names of the parameters
+#' @param prior_lower,prior_upper named prior bounds, used when `clip` is `TRUE`
+#' @param clip logical, clip the bounds to the prior support
+#'
+#' @return a `data.frame` with columns `sample`, `parameter`, `lower`, `upper`
+#'
+joint_box_long = function(joint, theta_names, prior_lower = NULL, prior_upper = NULL, clip = TRUE) {
+  out = do.call(rbind, lapply(theta_names, function(p) {
+    data.frame(sample = joint$sample,
+               parameter = p,
+               lower = joint[[paste0(p, "_box_lower")]],
+               upper = joint[[paste0(p, "_box_upper")]],
+               stringsAsFactors = FALSE)
+  }))
+  if (isTRUE(clip)) {
+    out$lower = clip_to_prior_support(out$lower, out$parameter, prior_lower, prior_upper)
+    out$upper = clip_to_prior_support(out$upper, out$parameter, prior_lower, prior_upper)
+  }
+  out
+}
+
+
 #' Mahalanobis conformal scores
 #'
 #' @description
