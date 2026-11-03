@@ -439,7 +439,7 @@ Use \code{predictions()} to obtain uncertainties and credible intervals on the o
   l2_weight_decay = 1e-05,
   variance_clamping = c(-1e+15, 1e+15),
   loss = torch::nn_mse_loss(),
-  abc_method = "loclinear",
+  abc_method = "ridge",
   tol = 0.1,
   abc_keep_original_sumstats = FALSE,
   num_posterior_samples = 1000,
