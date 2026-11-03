@@ -343,6 +343,16 @@ abcnn = R6::R6Class("abcnn",
     #' @field overall_uncertainty overall uncertainty `sqrt(var_epistemic + var_aleatoric)`, in the scaled space.
     #' Use `predictions()` to obtain uncertainties and credible intervals on the original parameter scale.
     overall_uncertainty = NA,
+    #' @field epistemic_covariance array `[n_obs, d, d]` of epistemic covariance matrices (scaled space)
+    epistemic_covariance = NA,
+    #' @field aleatoric_covariance array `[n_obs, d, d]` of aleatoric covariance matrices (diagonal, scaled space)
+    aleatoric_covariance = NA,
+    #' @field overall_covariance array `[n_obs, d, d]`, sum of the epistemic and aleatoric covariances
+    overall_covariance = NA,
+    #' @field joint_epistemic_conformal_quantile scalar conformal quantile of the joint (Mahalanobis) score based on the epistemic covariance
+    joint_epistemic_conformal_quantile = NA,
+    #' @field joint_overall_conformal_quantile scalar conformal quantile of the joint (Mahalanobis) score based on the overall covariance
+    joint_overall_conformal_quantile = NA,
     #' @field epistemic_conformal_quantile conformal quantile of epistemic uncertainty calibrated with conformal prediction
     epistemic_conformal_quantile = NA,
     #' @field overall_conformal_quantile conformal quantile of overall uncertainty calibrated with conformal prediction
@@ -885,6 +895,14 @@ abcnn = R6::R6Class("abcnn",
 
       if (self$verbose) {print(paste0("Predictions with ", nrow(observed), " samples."))}
 
+      # Reset the joint region so that stale covariances/quantiles from a
+      # previous call are never combined with new ones
+      self$epistemic_covariance = NA
+      self$aleatoric_covariance = NA
+      self$overall_covariance = NA
+      self$joint_epistemic_conformal_quantile = NA
+      self$joint_overall_conformal_quantile = NA
+
       if (is.null(self$fitted)) {
         warning("The model has not been fitted. NAs returned.")
       } else {
@@ -1080,6 +1098,11 @@ abcnn = R6::R6Class("abcnn",
           # sqrt(var_aleatoric + var_epistemic) reduces to the epistemic sd
           self$overall_uncertainty = self$epistemic_uncertainty
 
+          # Joint (full) epistemic covariance, no aleatoric part
+          self$epistemic_covariance = mc_covariance(means)
+          self$aleatoric_covariance = diag_covariance(array(0, dim = c(observed$shape[1], self$output_dim)))
+          self$overall_covariance = self$epistemic_covariance
+
           posterior_median = as.data.frame(array(posterior_median, dim = c(observed$shape[1], self$output_dim)))
           colnames(posterior_median) = colnames(self$theta)
 
@@ -1167,6 +1190,12 @@ abcnn = R6::R6Class("abcnn",
           # Both locals still hold variances here, so this is sqrt(var_a + var_e).
           # Summing the two standard deviations instead would overstate the spread.
           self$overall_uncertainty = sqrt(aleatoric_uncertainty + epistemic_uncertainty)
+
+          # Joint covariances: full epistemic covariance across MC draws, and
+          # diagonal aleatoric covariance (mean of exp(logvar) over draws).
+          self$epistemic_covariance = mc_covariance(means)
+          self$aleatoric_covariance = diag_covariance(apply(exp(logvar), c(2, 3), mean))
+          self$overall_covariance = self$epistemic_covariance + self$aleatoric_covariance
         }
 
         if (self$method == 'concrete dropout') {
@@ -1244,6 +1273,12 @@ abcnn = R6::R6Class("abcnn",
           # Both locals still hold variances here, so this is sqrt(var_a + var_e).
           # Summing the two standard deviations instead would overstate the spread.
           self$overall_uncertainty = sqrt(aleatoric_uncertainty + epistemic_uncertainty)
+
+          # Joint covariances: full epistemic covariance across MC draws, and
+          # diagonal aleatoric covariance (mean of exp(logvar) over draws).
+          self$epistemic_covariance = mc_covariance(means)
+          self$aleatoric_covariance = diag_covariance(apply(exp(logvar), c(2, 3), mean))
+          self$overall_covariance = self$epistemic_covariance + self$aleatoric_covariance
 
           # Store dropout rates inferred
           params = self$fitted$model$named_parameters()
@@ -1324,6 +1359,19 @@ abcnn = R6::R6Class("abcnn",
           overall_uncertainty = as.data.frame(array(as.numeric(out_sig_sample_final), dim = c(observed$shape[1], self$output_dim)))
           colnames(overall_uncertainty) = colnames(self$theta)
           self$overall_uncertainty = overall_uncertainty
+
+          # Joint covariances: covariance of the member means across the
+          # ensemble, and diagonal aleatoric covariance (mean member variance).
+          mu_arr = aperm(as.array(out_mu_sample), c(3, 1, 2)) # [networks, n_obs, d]
+          if (self$num_networks <= self$output_dim) {
+            warning("The ensemble epistemic covariance has rank at most num_networks - 1, so it is singular ",
+                    "when num_networks <= number of parameters. Use more networks for the joint region.")
+          }
+          # Population covariance (divide by M), as for the per-parameter
+          # epistemic variance E[mu^2] - E[mu]^2 above
+          self$epistemic_covariance = mc_covariance(mu_arr) * (self$num_networks - 1) / self$num_networks
+          self$aleatoric_covariance = diag_covariance(as.array(torch::torch_mean(out_sig_sample, dim = 3)))
+          self$overall_covariance = self$epistemic_covariance + self$aleatoric_covariance
         }
 
         # Conformal prediction
@@ -1606,9 +1654,85 @@ abcnn = R6::R6Class("abcnn",
       self$overall_conformal_quantile = conformal_quantile(scores_overall,
                                                            "overall")
 
+      # c) Joint (Mahalanobis) scores, formula (9) of the paper Baragatti et al. 2024:
+      # s = sqrt((theta - mu)' V^-1 (theta - mu)). One scalar score per
+      # calibration sample, hence a single quantile giving a joint region
+      # with 1 - alpha marginal coverage (no Bonferroni correction needed).
+      resid = as.matrix(calibration_truth) - as.matrix(abcnn_conformal$predictive_mean)
+      joint_quantile = function(cov, label) {
+        scores = mahalanobis_scores(resid, cov)
+        n_bad = sum(!is.finite(scores))
+        if (n_bad > 0) {
+          warning(sprintf("%d of %d joint %s conformal scores are not finite. They are ranked as the largest scores.",
+                          n_bad, length(scores), label))
+        }
+        scores[!is.finite(scores)] = Inf
+        # Too few calibration points for this level: the region is the whole space
+        if (level > 1) return(Inf)
+        quantile(scores, level, na.rm = FALSE, names = FALSE, type = 1)
+      }
+      self$joint_epistemic_conformal_quantile = joint_quantile(abcnn_conformal$epistemic_covariance, "epistemic")
+      self$joint_overall_conformal_quantile = joint_quantile(abcnn_conformal$overall_covariance, "overall")
+
       # Clean up deep copies
       # TODO optim
       rm(abcnn_conformal)
+    },
+
+    #' @description
+    #' Joint conformal region for all the parameters
+    #'
+    #' @details
+    #' The region for observed sample `x` is the ellipsoid
+    #' `{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2}` in the scaled space,
+    #' where `q` is the joint conformal quantile (`joint_overall_conformal_quantile`
+    #' or `joint_epistemic_conformal_quantile`). It has marginal coverage
+    #' of at least `credible_interval_p` for the whole parameter vector (not
+    #' conditional on `x`). `V(x)` combines the full epistemic covariance of the
+    #' parameters with a diagonal aleatoric part.
+    #'
+    #' @param type `"overall"` (default) or `"epistemic"`
+    #' @param theta_true optional matrix/data frame (samples x parameters, original scale, same
+    #' columns as `theta`) of true values. When given, the column `covered` tells if
+    #' each true vector lies in the ellipsoid. Membership is evaluated in the scaled space,
+    #' where the region was calibrated.
+    #'
+    #' @return a `data.frame` with one row per observed sample: `sample`, `mahalanobis`
+    #' (score of `theta_true`, if provided), `covered` (if provided), and for each parameter
+    #' the `<name>_box_lower` / `<name>_box_upper` bounds of the smallest axis-aligned
+    #' box containing the ellipsoid (original scale, not clipped to the prior).
+    #'
+    joint_predictions = function(type = c("overall", "epistemic"), theta_true = NULL) {
+      type = match.arg(type)
+      q = if (type == "overall") self$joint_overall_conformal_quantile else self$joint_epistemic_conformal_quantile
+      cov = if (type == "overall") self$overall_covariance else self$epistemic_covariance
+      if (is.null(dim(cov)) || length(q) != 1 || is.na(q)) {
+        stop("No joint conformal region available. Run `predict()` with `num_conformal > 0` ",
+             "(not supported for 'tabnet-abc').")
+      }
+
+      mu = as.matrix(self$predictive_mean)
+      n_obs = nrow(mu)
+      d = ncol(mu)
+      sd_box = q * sqrt(t(vapply(seq_len(n_obs), function(i) diag(matrix(cov[i, , ], ncol = d)), numeric(d))))
+      sd_box = matrix(sd_box, nrow = n_obs, ncol = d)
+      lower = as.data.frame(mu - sd_box)
+      upper = as.data.frame(mu + sd_box)
+      colnames(lower) = colnames(self$theta)
+      colnames(upper) = colnames(self$theta)
+      lower = scaler(lower, self$target_summary, method = self$scale_target, type = "backward")
+      upper = scaler(upper, self$target_summary, method = self$scale_target, type = "backward")
+      colnames(lower) = paste0(colnames(self$theta), "_box_lower")
+      colnames(upper) = paste0(colnames(self$theta), "_box_upper")
+
+      out = data.frame(sample = seq_len(n_obs))
+      if (!is.null(theta_true)) {
+        truth = as.data.frame(theta_true)[, colnames(self$theta), drop = FALSE]
+        truth_scaled = scaler(truth, self$target_summary, method = self$scale_target, type = "forward")
+        out$mahalanobis = mahalanobis_scores(as.matrix(truth_scaled) - mu, cov)
+        out$covered = out$mahalanobis <= q
+      }
+      cbind(out, lower, upper)
     },
 
     #' @description

@@ -1,3 +1,4 @@
-[ ] Conformal intervals are marginal per parameter; with three targets, joint coverage can be as low as ~85% by Bonferroni. Implement Bonferroni correction or similar.
+[x] Joint conformal region (Mahalanobis score, single quantile): `abcnn$joint_predictions()`. Per-parameter intervals stay marginal.
+[ ] Joint region: aleatoric covariance is diagonal; a full-covariance (Cholesky) output head is still open.
 [ ]  Deep Ensemble feature attribution: compute per network or average across networks
 [ ] learning rate scheduler

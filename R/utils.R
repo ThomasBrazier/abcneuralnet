@@ -389,6 +389,75 @@ clamp_variance = function(x) {
 }
 
 
+#' Epistemic covariance matrices from Monte Carlo draws of the mean
+#'
+#' @param means numeric array `[draws, n_obs, d]` of predicted means (MC dropout
+#' draws, or one slice per ensemble member).
+#'
+#' @return numeric array `[n_obs, d, d]`, the sample covariance across draws for each observation.
+#' @importFrom stats cov
+#'
+mc_covariance = function(means) {
+  d = dim(means)[3]
+  n_obs = dim(means)[2]
+  out = array(0, dim = c(n_obs, d, d))
+  for (i in seq_len(n_obs)) {
+    out[i, , ] = stats::cov(matrix(means[, i, ], ncol = d))
+  }
+  out
+}
+
+
+#' Diagonal covariance array from per-parameter variances
+#'
+#' @param variance numeric matrix `[n_obs, d]` of variances.
+#'
+#' @return numeric array `[n_obs, d, d]` with `variance` on the diagonals.
+#'
+diag_covariance = function(variance) {
+  variance = as.matrix(variance)
+  d = ncol(variance)
+  out = array(0, dim = c(nrow(variance), d, d))
+  for (j in seq_len(d)) out[, j, j] = variance[, j]
+  out
+}
+
+
+#' Mahalanobis conformal scores
+#'
+#' @description
+#' Joint conformal score `sqrt(r' V^-1 r)` (Eq. 9 of Baragatti et al., 2024) for each
+#' observation, where `r = truth - prediction` and `V` is the heuristic
+#' covariance of the prediction. A small ridge `ridge * mean(diag(V))` is added to the
+#' diagonal when `V` is not positive definite. Scores that cannot be
+#' computed are `Inf` (ranked last by the conformal quantile).
+#'
+#' @param resid numeric matrix `[n_obs, d]` of residuals.
+#' @param cov numeric array `[n_obs, d, d]` of covariance matrices.
+#' @param ridge relative ridge used for (near-)singular matrices.
+#'
+#' @return numeric vector of length `n_obs`.
+#'
+mahalanobis_scores = function(resid, cov, ridge = 1e-8) {
+  resid = as.matrix(resid)
+  vapply(seq_len(nrow(resid)), function(i) {
+    V = matrix(cov[i, , ], ncol = ncol(resid))
+    V = (V + t(V)) / 2 # remove floating point asymmetry
+    r = resid[i, ]
+    if (anyNA(V) || anyNA(r)) return(Inf)
+    ch = tryCatch(chol(V), error = function(e) NULL)
+    if (is.null(ch)) {
+      scale = mean(diag(V))
+      if (!is.finite(scale) || scale <= 0) return(Inf)
+      ch = tryCatch(chol(V + diag(ridge * scale, nrow(V))),
+                    error = function(e) NULL)
+      if (is.null(ch)) return(Inf)
+    }
+    sqrt(sum(backsolve(ch, r, transpose = TRUE)^2))
+  }, numeric(1))
+}
+
+
 #' Cross-validation metrics between ground truth and predictions
 #'
 #' @description
