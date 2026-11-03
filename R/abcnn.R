@@ -1731,66 +1731,10 @@ abcnn = R6::R6Class("abcnn",
     },
 
     #' @description
-    #' Joint conformal region for all the parameters
-    #'
-    #' @details
-    #' The region for observed sample `x` is the ellipsoid
-    #' `{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2}` in the scaled space,
-    #' where `q` is the joint conformal quantile (`joint_overall_conformal_quantile`
-    #' or `joint_epistemic_conformal_quantile`). It has marginal coverage
-    #' of at least `credible_interval_p` for the whole parameter vector (not
-    #' conditional on `x`). `V(x)` combines the full epistemic covariance of the
-    #' parameters with a diagonal aleatoric part.
-    #'
-    #' @param type `"overall"` (default) or `"epistemic"`
-    #' @param theta_true optional matrix/data frame (samples x parameters, original scale, same
-    #' columns as `theta`) of true values. When given, the column `covered` tells if
-    #' each true vector lies in the ellipsoid. Membership is evaluated in the scaled space,
-    #' where the region was calibrated.
-    #'
-    #' @return a `data.frame` with one row per observed sample: `sample`, `mahalanobis`
-    #' (score of `theta_true`, if provided), `covered` (if provided), and for each parameter
-    #' the `<name>_box_lower` / `<name>_box_upper` bounds of the smallest axis-aligned
-    #' box containing the ellipsoid (original scale, not clipped to the prior).
-    #'
-    joint_predictions = function(type = c("overall", "epistemic"), theta_true = NULL) {
-      type = match.arg(type)
-      q = if (type == "overall") self$joint_overall_conformal_quantile else self$joint_epistemic_conformal_quantile
-      cov = if (type == "overall") self$overall_covariance else self$epistemic_covariance
-      if (is.null(dim(cov)) || length(q) != 1 || is.na(q)) {
-        stop("No joint conformal region available. Run `predict()` with `num_conformal > 0` ",
-             "(not supported for 'tabnet-abc').")
-      }
-
-      mu = as.matrix(self$predictive_mean)
-      n_obs = nrow(mu)
-      d = ncol(mu)
-      sd_box = q * sqrt(t(vapply(seq_len(n_obs), function(i) diag(matrix(cov[i, , ], ncol = d)), numeric(d))))
-      sd_box = matrix(sd_box, nrow = n_obs, ncol = d)
-      lower = as.data.frame(mu - sd_box)
-      upper = as.data.frame(mu + sd_box)
-      colnames(lower) = colnames(self$theta)
-      colnames(upper) = colnames(self$theta)
-      lower = scaler(lower, self$target_summary, method = self$scale_target, type = "backward")
-      upper = scaler(upper, self$target_summary, method = self$scale_target, type = "backward")
-      colnames(lower) = paste0(colnames(self$theta), "_box_lower")
-      colnames(upper) = paste0(colnames(self$theta), "_box_upper")
-
-      out = data.frame(sample = seq_len(n_obs))
-      if (!is.null(theta_true)) {
-        truth = as.data.frame(theta_true)[, colnames(self$theta), drop = FALSE]
-        truth_scaled = scaler(truth, self$target_summary, method = self$scale_target, type = "forward")
-        out$mahalanobis = mahalanobis_scores(as.matrix(truth_scaled) - mu, cov)
-        out$covered = out$mahalanobis <= q
-      }
-      cbind(out, lower, upper)
-    },
-
-    #' @description
     #' Returns a tidy data frame with predictions, uncertainties and credible intervals
     #'
-    #' @param clip_to_prior logical (default `TRUE`). Whether the six interval-endpoint
-    #' columns (`epistemic_conformal_lower/upper`, `overall_conformal_lower/upper`,
+    #' @param clip_to_prior logical (default `TRUE`). Whether the ten interval-endpoint
+    #' columns (`epistemic_conformal_lower/upper`, `overall_conformal_lower/upper`, `epistemic_joint_lower/upper`, `overall_joint_lower/upper`,
     #' `posterior_lower_ci`/`posterior_upper_ci`) are clipped to `[prior_lower, prior_upper]`
     #' (the empirical min/max of the training simulations, i.e. `self$prior_lower`/
     #' `self$prior_upper`), per parameter. See `Details`.
@@ -1810,7 +1754,7 @@ abcnn = R6::R6Class("abcnn",
     #' Since a parameter lies almost surely within its prior support, intersecting
     #' an interval with that support never reduces its coverage, and only removes
     #' impossible values (e.g. a negative lower bound for a `minmax`-scaled rate).
-    #' When `clip_to_prior = TRUE` (the default), the six interval-endpoint columns
+    #' When `clip_to_prior = TRUE` (the default), the ten interval-endpoint columns
     #' listed below are clipped this way; the unclipped values are always kept
     #' available under a `_raw` suffix (e.g. `overall_conformal_lower_raw`) for
     #' diagnostics. `predictive_mean` and `posterior_median` are never clipped: the
@@ -1838,11 +1782,20 @@ abcnn = R6::R6Class("abcnn",
     #' credible interval based on the epistemic uncertainty alone
     #' * `overall_conformal_lower`, `overall_conformal_upper` the conformalized
     #' credible interval based on the overall uncertainty
+    #' * `epistemic_joint_lower`, `epistemic_joint_upper`, `overall_joint_lower`, `overall_joint_upper`
+    #' per-parameter bounds of the smallest axis-aligned box containing the joint conformal
+    #' region, the ellipsoid `{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2}` calibrated
+    #' with the Mahalanobis score (`joint_overall_conformal_quantile` / `joint_epistemic_conformal_quantile`).
+    #' The ellipsoid has marginal coverage of at least `credible_interval_p` for the whole parameter
+    #' vector; the box contains it, so is conservative. `NA` when no joint region is available
+    #' (`tabnet-abc`, or `num_conformal = 0`).
     #' * `posterior_median`, `posterior_lower_ci`, `posterior_upper_ci` quantiles of
     #' the sampled posterior (`NA` for `deep ensemble`, which does not draw posterior samples)
     #' * `epistemic_conformal_lower_raw`, `epistemic_conformal_upper_raw`,
     #' `overall_conformal_lower_raw`, `overall_conformal_upper_raw`,
-    #' `posterior_lower_ci_raw`, `posterior_upper_ci_raw` the same six interval
+    #' `epistemic_joint_lower_raw`, `epistemic_joint_upper_raw`,
+    #' `overall_joint_lower_raw`, `overall_joint_upper_raw`,
+    #' `posterior_lower_ci_raw`, `posterior_upper_ci_raw` the same ten interval
     #' endpoints above, always unclipped, regardless of `clip_to_prior`
     #'
     #' The four conformal columns are `NA` for `tabnet-abc`, which does not
@@ -1932,6 +1885,10 @@ abcnn = R6::R6Class("abcnn",
       overall_conformal = conformal_bounds(self$overall_uncertainty,
                                            self$overall_conformal_quantile)
 
+      # Joint conformal region (bounding box of the Mahalanobis ellipsoid)
+      overall_joint = joint_box_bounds(self, "overall")
+      epistemic_joint = joint_box_bounds(self, "epistemic")
+
       # Tidy data
       pred_mean = tidyr::gather(predictive_mean,
                          key = "variable")
@@ -1979,6 +1936,16 @@ abcnn = R6::R6Class("abcnn",
                                 "overall_conformal_lower",
                                 "overall_conformal_upper")
 
+      # Joint conformal box columns (NA when no joint region is available)
+      joint_col = function(bounds, side) {
+        if (is.null(bounds)) return(NA_real_)
+        tidyr::gather(bounds[[side]], key = "variable")[, 2]
+      }
+      predictions$epistemic_joint_lower = joint_col(epistemic_joint, "lower")
+      predictions$epistemic_joint_upper = joint_col(epistemic_joint, "upper")
+      predictions$overall_joint_lower = joint_col(overall_joint, "lower")
+      predictions$overall_joint_upper = joint_col(overall_joint, "upper")
+
       if (self$method == "monte carlo dropout" | self$method == "gaussian monte carlo dropout" | self$method == "concrete dropout" | self$method == "tabnet-abc") {
         predictions$posterior_median = tidyr::gather(posterior_median,
                                 key = "variable")[,2]
@@ -1998,6 +1965,8 @@ abcnn = R6::R6Class("abcnn",
       # `clip_to_prior`, and clip the reported columns by default.
       bound_cols = c("epistemic_conformal_lower", "epistemic_conformal_upper",
                     "overall_conformal_lower", "overall_conformal_upper",
+                    "epistemic_joint_lower", "epistemic_joint_upper",
+                    "overall_joint_lower", "overall_joint_upper",
                     "posterior_lower_ci", "posterior_upper_ci")
 
       for (col in bound_cols) {
@@ -2114,7 +2083,7 @@ abcnn = R6::R6Class("abcnn",
     #' Plot predicted values and their credible intervals
     #'
     #' @param uncertainty_type The type of uncertainty to plot, whether `conformal` credible intervals (default),
-    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `joint_predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
+    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
     #' computed on the distribution of posteriors.
     #' The `conformal` and `posterior quantile` bounds are obtained by transforming the interval endpoints back to the
     #' original scale, so they are exact under any scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
@@ -2199,16 +2168,15 @@ abcnn = R6::R6Class("abcnn",
 
         if (uncertainty_type == "joint conformal") {
           # Bounding box of the joint (Mahalanobis) ellipsoid, per parameter
-          overall_box = joint_box_long(self$joint_predictions("overall"), self$theta_names,
-                                       self$prior_lower, self$prior_upper, clip_to_prior)
-          epistemic_box = joint_box_long(self$joint_predictions("epistemic"), self$theta_names,
-                                         self$prior_lower, self$prior_upper, clip_to_prior)
+          if (all(is.na(df_predicted$overall_joint_lower))) {
+            stop("No joint conformal region available. Run `predict()` with `num_conformal > 0` (not supported for 'tabnet-abc').")
+          }
 
-          df_predicted$ci_overall_upper = overall_box$upper
-          df_predicted$ci_overall_lower = overall_box$lower
+          df_predicted$ci_overall_upper = df_predicted$overall_joint_upper
+          df_predicted$ci_overall_lower = df_predicted$overall_joint_lower
 
-          df_predicted$ci_e_upper = epistemic_box$upper
-          df_predicted$ci_e_lower = epistemic_box$lower
+          df_predicted$ci_e_upper = df_predicted$epistemic_joint_upper
+          df_predicted$ci_e_lower = df_predicted$epistemic_joint_lower
 
           df_predicted$mean = df_predicted$predictive_mean
         }
@@ -2274,7 +2242,7 @@ abcnn = R6::R6Class("abcnn",
     #' @param sample Index of the sample to plot
     #' @param prior logical, whether to plot the prior underneath the posterior and prediction
     #' @param uncertainty_type The type of uncertainty to plot, whether `conformal` credible intervals (default),
-    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `joint_predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
+    #' the `joint conformal` region (per-parameter bounding box of the joint Mahalanobis ellipsoid, see `predictions()`), the `uncertainty` estimated (square root of the variance) or the `posterior quantile`, that are credible intervals
     #' computed on the distribution of posteriors.
     #' The `conformal` and `posterior quantile` bounds are obtained by transforming the interval endpoints back to the
     #' original scale, so they are exact under any scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
@@ -2341,16 +2309,15 @@ abcnn = R6::R6Class("abcnn",
 
         if (uncertainty_type == "joint conformal") {
           # Bounding box of the joint (Mahalanobis) ellipsoid, per parameter
-          overall_box = joint_box_long(self$joint_predictions("overall"), self$theta_names,
-                                       self$prior_lower, self$prior_upper, clip_to_prior)
-          epistemic_box = joint_box_long(self$joint_predictions("epistemic"), self$theta_names,
-                                         self$prior_lower, self$prior_upper, clip_to_prior)
+          if (all(is.na(tidy_predictions$overall_joint_lower))) {
+            stop("No joint conformal region available. Run `predict()` with `num_conformal > 0` (not supported for 'tabnet-abc').")
+          }
 
-          tidy_predictions$ci_upper = overall_box$upper
-          tidy_predictions$ci_lower = overall_box$lower
+          tidy_predictions$ci_upper = tidy_predictions$overall_joint_upper
+          tidy_predictions$ci_lower = tidy_predictions$overall_joint_lower
 
-          tidy_predictions$ci_e_upper = epistemic_box$upper
-          tidy_predictions$ci_e_lower = epistemic_box$lower
+          tidy_predictions$ci_e_upper = tidy_predictions$epistemic_joint_upper
+          tidy_predictions$ci_e_lower = tidy_predictions$epistemic_joint_lower
         }
 
         if (uncertainty_type == "posterior quantile") {

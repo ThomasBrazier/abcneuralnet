@@ -96,44 +96,53 @@ test_that("the joint region covers the whole parameter vector at the nominal rat
   expect_true(is.finite(abc$joint_overall_conformal_quantile))
   expect_equal(dim(abc$overall_covariance), c(500, 2, 2))
 
-  joint = abc$joint_predictions("overall", theta_true = evaluation$theta)
+  preds = abc$predictions()
+  joint_cols = c("epistemic_joint_lower", "epistemic_joint_upper",
+                 "overall_joint_lower", "overall_joint_upper")
+  expect_true(all(c(joint_cols, paste0(joint_cols, "_raw")) %in% colnames(preds)))
+  expect_equal(nrow(preds), 500 * 2)
+  expect_true(all(preds$overall_joint_lower < preds$overall_joint_upper))
 
-  expect_equal(nrow(joint), 500)
-  expect_true(all(joint$param1_box_lower < joint$param1_box_upper))
+  # Ellipsoid coverage in the scaled space, where it was calibrated
+  truth = scaler(as.data.frame(evaluation$theta)[, colnames(abc$theta)], abc$target_summary,
+                 method = abc$scale_target, type = "forward")
+  resid = as.matrix(truth) - as.matrix(abc$predictive_mean)
+  covered = mahalanobis_scores(resid, abc$overall_covariance) <= abc$joint_overall_conformal_quantile
 
   # Same loose band as test-conformal-coverage.R: the network is trained
   # briefly, so the bias dominates the Monte Carlo noise
-  expect_gt(mean(joint$covered), nominal - 0.12)
-  expect_lt(mean(joint$covered), 0.99)
+  expect_gt(mean(covered), nominal - 0.12)
+  expect_lt(mean(covered), 0.99)
+
+  # The box contains the ellipsoid, so it covers at least as often
+  truth_long = unlist(evaluation$theta[, unique(preds$parameter)])
+  in_box = truth_long >= preds$overall_joint_lower_raw & truth_long <= preds$overall_joint_upper_raw
+  box_all = tapply(in_box, preds$sample, all)
+  expect_gte(mean(box_all), mean(covered) - 1e-8)
 })
 
 
-test_that("joint_predictions fails clearly when no joint region exists", {
+test_that("joint columns are NA, not an error, when no joint region exists", {
   skip_on_cran()
   set.seed(1)
   theta = data.frame(a = runif(200), b = runif(200))
   sumstat = data.frame(s1 = theta$a + rnorm(200, 0, 0.1), s2 = theta$b + rnorm(200, 0, 0.1))
 
   abc = abcnn$new(theta, sumstat, sumstat[1:3, ],
-                  method = "concrete dropout", epochs = 1, num_conformal = 50,
+                  method = "concrete dropout", epochs = 1, num_conformal = 0,
                   num_posterior_samples = 10, verbose = FALSE)
+  abc$fit()
+  abc$predict()
 
-  expect_error(abc$joint_predictions(), "No joint conformal region")
+  preds = abc$predictions()
+  expect_true(all(is.na(preds$overall_joint_lower)))
+  expect_true(all(is.na(preds$epistemic_joint_upper)))
+  expect_error(abc$plot_prediction(uncertainty_type = "joint conformal"),
+               "No joint conformal region")
 })
 
 
-test_that("joint_box_long is parameter-major and clips to the prior", {
-  joint = data.frame(sample = 1:2,
-                     a_box_lower = c(-1, 0.2), a_box_upper = c(0.5, 2),
-                     b_box_lower = c(1, 2), b_box_upper = c(3, 4))
-
-  out = joint_box_long(joint, c("a", "b"), c(a = 0, b = 0), c(a = 1, b = 10))
-
-  expect_equal(out$parameter, c("a", "a", "b", "b"))
-  expect_equal(out$sample, c(1, 2, 1, 2))
-  expect_equal(out$lower, c(0, 0.2, 1, 2))
-  expect_equal(out$upper, c(0.5, 1, 3, 4))
-
-  unclipped = joint_box_long(joint, c("a", "b"), clip = FALSE)
-  expect_equal(unclipped$lower[1], -1)
+test_that("joint_box_bounds returns NULL without a joint quantile", {
+  fake = list(joint_overall_conformal_quantile = NA, overall_covariance = NA)
+  expect_null(joint_box_bounds(fake, "overall"))
 })

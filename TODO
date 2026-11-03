@@ -1,4 +1,4 @@
-[x] Joint conformal region (Mahalanobis score, single quantile): `abcnn$joint_predictions()`. Per-parameter intervals stay marginal.
+[x] Joint conformal region (Mahalanobis score, single quantile): columns `*_joint_lower/upper` of `abcnn$predictions()`. Per-parameter intervals stay marginal.
 [ ] Joint region: aleatoric covariance is diagonal; a full-covariance (Cholesky) output head is still open.
 [ ]  Deep Ensemble feature attribution: compute per network or average across networks
 [ ] learning rate scheduler

@@ -435,33 +435,37 @@ diag_covariance = function(variance) {
 }
 
 
-#' Joint conformal box bounds in the tidy layout of `predictions()`
+#' Joint conformal box bounds
 #'
 #' @description
-#' Reshapes the wide `<name>_box_lower` / `<name>_box_upper` columns of
-#' `joint_predictions()` to one row per sample and parameter, in the same row
-#' order as `predictions()` (parameter-major), and optionally clips them to the prior support.
+#' Per-parameter bounding box of the joint (Mahalanobis) conformal ellipsoid
+#' `{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2}`, built in the scaled
+#' space where `q` was calibrated, then back-transformed endpoint-wise.
+#' Returns `NULL` when no joint region is available (e.g. `tabnet-abc` or
+#' `num_conformal = 0`).
 #'
-#' @param joint output of `abcnn$joint_predictions()`
-#' @param theta_names names of the parameters
-#' @param prior_lower,prior_upper named prior bounds, used when `clip` is `TRUE`
-#' @param clip logical, clip the bounds to the prior support
+#' @param object an `abcnn` object after `predict()`
+#' @param type `"overall"` or `"epistemic"`
 #'
-#' @return a `data.frame` with columns `sample`, `parameter`, `lower`, `upper`
+#' @return `NULL`, or a list with data frames `lower` and `upper` (samples x parameters, original scale)
 #'
-joint_box_long = function(joint, theta_names, prior_lower = NULL, prior_upper = NULL, clip = TRUE) {
-  out = do.call(rbind, lapply(theta_names, function(p) {
-    data.frame(sample = joint$sample,
-               parameter = p,
-               lower = joint[[paste0(p, "_box_lower")]],
-               upper = joint[[paste0(p, "_box_upper")]],
-               stringsAsFactors = FALSE)
-  }))
-  if (isTRUE(clip)) {
-    out$lower = clip_to_prior_support(out$lower, out$parameter, prior_lower, prior_upper)
-    out$upper = clip_to_prior_support(out$upper, out$parameter, prior_lower, prior_upper)
-  }
-  out
+joint_box_bounds = function(object, type = c("overall", "epistemic")) {
+  type = match.arg(type)
+  q = if (type == "overall") object$joint_overall_conformal_quantile else object$joint_epistemic_conformal_quantile
+  cov = if (type == "overall") object$overall_covariance else object$epistemic_covariance
+  if (is.null(dim(cov)) || length(q) != 1 || is.na(q)) return(NULL)
+
+  mu = as.matrix(object$predictive_mean)
+  n_obs = nrow(mu)
+  d = ncol(mu)
+  sd_box = q * sqrt(t(vapply(seq_len(n_obs), function(i) diag(matrix(cov[i, , ], ncol = d)), numeric(d))))
+  sd_box = matrix(sd_box, nrow = n_obs, ncol = d)
+  lower = as.data.frame(mu - sd_box)
+  upper = as.data.frame(mu + sd_box)
+  colnames(lower) = colnames(object$theta)
+  colnames(upper) = colnames(object$theta)
+  list(lower = scaler(lower, object$target_summary, method = object$scale_target, type = "backward"),
+       upper = scaler(upper, object$target_summary, method = object$scale_target, type = "backward"))
 }
 
 
