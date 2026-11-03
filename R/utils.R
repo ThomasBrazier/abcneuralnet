@@ -21,6 +21,10 @@ save_abcnn = function(object, prefix = "") {
     # See https://github.com/mlverse/tabnet/issues/34
     # Serialization
     torch::torch_save(object$fitted$fit$network, paste0(prefix, "_model"))
+    # Cross-fitting fold models
+    for (k in seq_along(object$fitted_folds)) {
+      torch::torch_save(object$fitted_folds[[k]]$fit$network, paste0(prefix, "_model_fold", k))
+    }
   } else {
     # Save the luz fitted object
     luz::luz_save(object$fitted, paste0(prefix, "_luz.Rds"))
@@ -51,6 +55,10 @@ load_abcnn = function(prefix = "") {
     # Loading
     tabnet_network = torch::torch_load(paste0(prefix, "_model"))
     object$fitted$fit$network = tabnet_network
+    for (k in seq_along(object$fitted_folds)) {
+      object$fitted_folds[[k]]$fit$network = torch::torch_load(paste0(prefix, "_model_fold", k))
+    }
+    if (length(object$fitted_folds) > 0) object$fitted = object$fitted_folds[[1]]
   } else {
     object$fitted = luz::luz_load(paste0(prefix, "_luz.Rds"))
     # mod = readRDS(paste0(prefix, "_model.Rds"))
@@ -62,6 +70,10 @@ load_abcnn = function(prefix = "") {
   if (object$method == "tabnet-abc") {
     object$fitted$fit$network$to(device = dev)
     object$fitted$fit$config$device = dev
+    for (k in seq_along(object$fitted_folds)) {
+      object$fitted_folds[[k]]$fit$network$to(device = dev)
+      object$fitted_folds[[k]]$fit$config$device = dev
+    }
   } else {
     object$fitted$model$to(device = dev)
   }

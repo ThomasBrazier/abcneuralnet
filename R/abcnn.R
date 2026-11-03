@@ -22,6 +22,7 @@
 #' @param tol the tolerance rate in `abc` for the `tabnet-abc` method (`tolerance`). The required proportion of points accepted nearest the target values.
 #' @param abc_method a character string indicating the type of ABC algorithm to be applied. Possible values are "rejection", "loclinear", "neuralnet" and "ridge".
 #' @param abc_keep_original_sumstats (logical or numeric) Whether to merge the new set of summary statistics with the original ones (TRUE), or just keep the new ones (FALSE, default value).
+#' @param tabnet_folds (integer) Number of folds used to cross-fit the `tabnet-abc` summary statistics (default 5). With `1`, TabNet is trained on all simulations and in-sample predictions are used (not recommended: overconfident posteriors).
 #' @param num_posterior_samples the number of posterior samples to predict with the `concrete dropout` and `monte carlo dropout` methods
 #' @param credible_interval_p the alpha value for the quantile credible interval (default=0.95, with alpha/2 and 1 - alpha/2 quantiles)
 #' @param num_conformal the number of training samples retained for Conformal Prediction (default=1,000).
@@ -67,6 +68,10 @@
 #' is replaced by a `tabnet` model specifically designed to handle tabular data and feature selection through
 #' an attention map on features. The `tabnet` neural network is trained to predict summary statistics from the observed summary statistics.
 #' Then these predictions are used as a supplementary set of summary statistics and regular ABC inference is performed on it.
+#' To avoid comparing noisy out-of-sample predictions (observed data) with over-fitted in-sample predictions (reference table),
+#' the summaries are cross-fitted (Fearnhead & Prangle 2012; Jiang et al. 2017): the simulations are split in `tabnet_folds` folds,
+#' one `tabnet` is trained on all but one fold and predicts the held-out fold, so every reference-table summary is out-of-fold.
+#' Observed summaries are the average of the predictions of the fold models (slightly less variable than a single out-of-fold prediction).
 #' Explain methods are specific the `tabnet-abc` model.
 #'
 #'
@@ -324,8 +329,16 @@ abcnn = R6::R6Class("abcnn",
     prior_lower = NA,
     #' @field prior_upper upper boundaries of priors (for plotting)
     prior_upper = NA,
-    #' @field fitted a model fitted with `luz`
+    #' @field fitted a model fitted with `luz` (for `tabnet-abc`: the first cross-fitting model)
     fitted = NULL,
+    #' @field tabnet_folds number of cross-fitting folds for `tabnet-abc`
+    tabnet_folds = 5,
+    #' @field fitted_folds list of the `tabnet` models fitted on each cross-fitting fold
+    fitted_folds = NULL,
+    #' @field tabnet_oof out-of-fold `tabnet` predictions of the simulated parameters (ABC reference table summaries)
+    tabnet_oof = NULL,
+    #' @field tabnet_importances feature importances averaged over folds
+    tabnet_importances = NULL,
     #' @field evaluation numerical value of the evaluation metric
     evaluation=NULL,
     #' @field eval_metrics list of custom metrics to use at evaluation (not implemented yet)
@@ -417,6 +430,7 @@ abcnn = R6::R6Class("abcnn",
     #' @param abc_method ABC sampling method in `abc` function (only for `tabnet-abc`)
     #' @param tol tolerance rate for `abc` functions (only for `tabnet-abc`)
     #' @param abc_keep_original_sumstats (logical or numeric) Whether to merge the new set of summary statistics with the original ones (TRUE), or just keep the new ones (FALSE, default value).
+    #' @param tabnet_folds (integer) Number of folds used to cross-fit the `tabnet-abc` summary statistics (default 5). With `1`, in-sample predictions are used (not recommended).
     #' If a proportion p (> 0 and < 1) is given, then the original summary statistics with a relative importance > p are kept.
     #' If an integer n >= 1 is given,  then the n most important original summary statistics are kept.
     #' The variable importances are the one computed with `tabnet`.
@@ -456,6 +470,7 @@ abcnn = R6::R6Class("abcnn",
                           abc_method="ridge",
                           tol=0.1,
                           abc_keep_original_sumstats = FALSE,
+                          tabnet_folds = 5,
                           num_posterior_samples=1000,
                           prior_length_scale=1e-4,
                           weight_regularizer = 1e-6,
@@ -536,6 +551,7 @@ abcnn = R6::R6Class("abcnn",
       self$loss=loss
       self$tol=tol
       self$abc_keep_original_sumstats=abc_keep_original_sumstats
+      self$tabnet_folds=as.integer(tabnet_folds)
       self$abc_method=abc_method
       self$num_posterior_samples=num_posterior_samples
       self$l2_weight_decay = l2_weight_decay
@@ -746,12 +762,43 @@ abcnn = R6::R6Class("abcnn",
                                decision_width = 32,
                                attention_width = 32)
 
-        self$fitted = tabnet::tabnet_fit(sumstat,
-                                 theta,
-                                 epochs = self$epochs,
-                                 valid_split = self$validation_split,
-                                 learn_rate = self$learning_rate,
-                                 config = config)
+        fit_one = function(x, y) {
+          tabnet::tabnet_fit(x, y,
+                             epochs = self$epochs,
+                             valid_split = self$validation_split,
+                             learn_rate = self$learning_rate,
+                             config = config)
+        }
+
+        K = self$tabnet_folds
+        if (is.na(K) || K < 1) stop("`tabnet_folds` must be a positive integer.")
+        n = nrow(sumstat)
+
+        if (K == 1) {
+          warning("tabnet_folds = 1: TabNet summaries are in-sample for the reference table, which may give overconfident posteriors.")
+          self$fitted = fit_one(sumstat, theta)
+          self$fitted_folds = list(self$fitted)
+          oof = as.matrix(predict(self$fitted, sumstat))
+          self$tabnet_importances = self$fitted$fit$importances
+        } else {
+          if (K > n) stop("`tabnet_folds` cannot exceed the number of simulations.")
+          set.seed(self$seed)
+          fold_id = sample(rep_len(seq_len(K), n))
+          oof = matrix(NA_real_, nrow = n, ncol = ncol(theta))
+          models = vector("list", K)
+          for (k in seq_len(K)) {
+            held = which(fold_id == k)
+            models[[k]] = fit_one(sumstat[-held, , drop = FALSE], theta[-held, , drop = FALSE])
+            oof[held, ] = as.matrix(predict(models[[k]], sumstat[held, , drop = FALSE]))
+          }
+          self$fitted_folds = models
+          self$fitted = models[[1]]
+          imps = lapply(models, function(m) m$fit$importances)
+          avg = imps[[1]]
+          avg$importance = rowMeans(sapply(imps, function(d) d$importance[match(avg$variables, d$variables)]))
+          self$tabnet_importances = avg
+        }
+        self$tabnet_oof = oof
       }
 
       if (self$method == 'monte carlo dropout') {
@@ -909,11 +956,15 @@ abcnn = R6::R6Class("abcnn",
 
         if (self$method == "tabnet-abc") {
           # Predict theta with Tabnet and use it as summary statistics
-          tabnet_train = predict(self$fitted, self$sumstat_adj)
-          tabnet_observed = predict(self$fitted, self$observed_adj)
+          # Reference table: out-of-fold (cross-fitted) predictions
+          # Observed data: average of the fold models' predictions
+          tabnet_train = as.data.frame(self$tabnet_oof)
+          obs_preds = lapply(self$fitted_folds, function(m) as.matrix(predict(m, self$observed_adj)))
+          tabnet_observed = as.data.frame(Reduce(`+`, obs_preds) / length(obs_preds))
+          names(tabnet_train) = names(tabnet_observed)
 
           # Sort variables by importance
-          importances = self$fitted$fit$importances
+          importances = self$tabnet_importances
           importances = importances[order(importances$importance, decreasing = TRUE),]
           importances$relative_importance = importances$importance / max(importances$importance)
 
