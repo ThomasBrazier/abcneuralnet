@@ -787,6 +787,7 @@ abcnn = R6::R6Class("abcnn",
           oof = matrix(NA_real_, nrow = n, ncol = ncol(theta))
           models = vector("list", K)
           for (k in seq_len(K)) {
+            if (isTRUE(self$verbose)) message(sprintf("tabnet-abc: fold %d/%d", k, K))
             held = which(fold_id == k)
             models[[k]] = fit_one(sumstat[-held, , drop = FALSE], theta[-held, , drop = FALSE])
             oof[held, ] = as.matrix(predict(models[[k]], sumstat[held, , drop = FALSE]))
