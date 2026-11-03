@@ -710,3 +710,58 @@ test_that("explainn's converted model matches deep ensemble and does not corrupt
   expect_no_error(abc$predict())
 })
 # })
+# ---- ensemble_num_model = 0: average over all deep ensemble members ----
+make_ensemble_abc = function(num_networks = 3) {
+  set.seed(1)
+  torch::torch_manual_seed(1)
+  n = 500
+  theta = data.frame(a = runif(n, 0, 1), b = runif(n, 100, 500))
+  sumstat = data.frame(s1 = theta$a + rnorm(n, 0, 0.05),
+                       s2 = theta$b / 100 + rnorm(n, 0, 0.05),
+                       s3 = rnorm(n))
+  abc = abcnn$new(theta, sumstat, sumstat[1:10, ],
+                  method = "deep ensemble", num_networks = num_networks,
+                  scale_input = "minmax", scale_target = "minmax",
+                  num_hidden_layers = 2, num_hidden_dim = 8, epochs = 2,
+                  num_conformal = 0, verbose = FALSE)
+  abc$fit()
+  list(abc = abc, data = sumstat[1:10, ])
+}
+
+test_that("ensemble_num_model = 0 averages attributions over members", {
+  skip_if_not_installed("innsight")
+  m = make_ensemble_abc(3)
+  for (method in c("grad", "cw")) {
+    singles = lapply(1:3, function(k) {
+      e = explainn$new(m$abc, method = method, ensemble_num_model = k)
+      e$run(m$data)
+      e$get_result()
+    })
+    avg = explainn$new(m$abc, method = method, ensemble_num_model = 0)
+    avg$run(m$data)
+    expect_equal(dim(avg$get_result()), dim(singles[[1]]))
+    expect_equal(avg$get_result(), Reduce(`+`, singles) / 3, tolerance = 1e-5)
+  }
+})
+
+test_that("ensemble_num_model = 0 supports relative scaling and does not alter the model", {
+  skip_if_not_installed("innsight")
+  m = make_ensemble_abc(2)
+  before = m$abc$fitted$model$model_list[[1]]$forward(
+    torch::torch_tensor(as.matrix(scaler(m$data, m$abc$input_summary, method = "minmax", type = "forward")),
+                        dtype = torch::torch_float()))
+  e = explainn$new(m$abc, method = "grad", ensemble_num_model = 0)
+  e$run(m$data, output_scale = "relative")
+  expect_true(all(is.finite(e$get_result())))
+  after = m$abc$fitted$model$model_list[[1]]$forward(
+    torch::torch_tensor(as.matrix(scaler(m$data, m$abc$input_summary, method = "minmax", type = "forward")),
+                        dtype = torch::torch_float()))
+  expect_equal(torch::as_array(before), torch::as_array(after))
+})
+
+test_that("invalid ensemble_num_model errors", {
+  skip_if_not_installed("innsight")
+  m = make_ensemble_abc(2)
+  expect_error(explainn$new(m$abc, ensemble_num_model = 3), "ensemble_num_model")
+  expect_error(explainn$new(m$abc, ensemble_num_model = -1), "ensemble_num_model")
+})

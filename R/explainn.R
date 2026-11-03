@@ -16,9 +16,8 @@
 #' including 'cw' (default), 'grad', 'smoothgrad', 'intgrad', 'expgrad', 'lrp', 'deeplift',
 #' 'deepshap', 'shap', 'lime.' No method required for tabnet-ABC.
 #' @param ensemble_num_model index of the model when the network is a deep ensemble (default = 1).
-#' Attributions are computed for this single ensemble member only; they are not averaged across
-#' ensemble members. To assess consistency across the ensemble, create separate `explainn`
-#' objects with different `ensemble_num_model` values and compare results.
+#' If >= 1, attributions are computed for this single ensemble member only. If 0, attributions
+#' are computed for every member and averaged (signed mean, after rescaling each member).
 #'
 #'
 #' @details
@@ -56,7 +55,7 @@
 #' @slot model_method method of the trained neural network (e.g. "concrete dropout")
 #' @slot variables names of the variables (summary statistics)
 #' @slot parameters names of the parameter to infer
-#' @slot ensemble_num_model index of the (single) ensemble member explained when the network is a deep ensemble; results are not averaged across members
+#' @slot ensemble_num_model index of the ensemble member explained when the network is a deep ensemble; 0 averages attributions across all members
 #' @slot scale_input the `abcnn$scale_input` slot from the `abcnn` input object
 #' @slot input_summary the `abcnn$input_summary` slot from the `abcnn` input object
 #'
@@ -89,8 +88,12 @@ explainn = R6::R6Class("explainn",
                       variables = NULL,
                       #' @field parameters names of the parameters to estimate (output dimensions)
                       parameters = NULL,
-                      #' @field ensemble_num_model index of the single ensemble member explained in Deep Ensemble (default is first model); results are not averaged across members
+                      #' @field ensemble_num_model index of the ensemble member explained in Deep Ensemble (default is first model); 0 averages attributions across all members
                       ensemble_num_model = NULL,
+                      #' @field converters list of `innsight` converters, one per member, when `ensemble_num_model = 0`
+                      converters = NULL,
+                      #' @field models list of explained networks, one per member, when `ensemble_num_model = 0`
+                      models = NULL,
                       #' @field scale_input method used to scale input dimensions
                       scale_input = NULL,
                       #' @field input_summary summary statistics for the input scaling method
@@ -111,7 +114,7 @@ explainn = R6::R6Class("explainn",
                       #'
                       #' @param x an `abcnn` model
                       #' @param method the explainability method to use (see `innsight` for details) (defauls is `cw`)
-                      #' @param ensemble_num_model index of the single ensemble member to explain in Deep Ensemble (default is first model); results are not averaged across members
+                      #' @param ensemble_num_model index of the ensemble member to explain in Deep Ensemble (default is first model); 0 averages attributions across all members
                       #'
                       initialize = function(x,
                                             method = "cw",
@@ -218,18 +221,32 @@ explainn = R6::R6Class("explainn",
                           if (self$model_method == "deep ensemble") {
                             # FOR A DEEP ENSEMBLE MODEL
                             model = x$fitted$model
-                            # Extract one model. Attributions are computed for this single
-                            # ensemble member only, not averaged across the ensemble.
-                            single_model = model$model_list[[self$ensemble_num_model]]
-                            # Clone the container before appending the mu head below:
-                            # `single_model$mlp` is the SAME live module used by
-                            # `single_model$forward()`. Calling `add_module()` directly on it
-                            # would permanently splice the mu head into the trained network's
-                            # forward pass, corrupting every later prediction from this `abcnn`
-                            # object.
-                            model_sequential = single_model$mlp$clone()
-
-                            model_sequential$add_module(name = "output_mu", module = single_model$mu)
+                            n_members = length(model$model_list)
+                            idx = self$ensemble_num_model
+                            if (!is.numeric(idx) || length(idx) != 1 || idx != round(idx) ||
+                                idx < 0 || idx > n_members) {
+                              stop("`ensemble_num_model` must be 0 (average over all members) or an integer between 1 and ",
+                                   n_members, ".")
+                            }
+                            if (idx == 0) {
+                              # Average over all members: one surrogate network per member
+                              self$models = lapply(seq_len(n_members), function(k) {
+                                m = private$build_member(model, k)
+                                m$to(device = 'cpu')
+                                m
+                              })
+                              model_input_dim = dim(x$sumstat)[2]
+                              self$converters = lapply(self$models, function(m) {
+                                innsight::convert(m,
+                                                  input_dim = model_input_dim,
+                                                  input_names = self$variables,
+                                                  output_names = self$parameters)
+                              })
+                              model_sequential = self$models[[1]]
+                            } else {
+                              # Attributions are computed for this ensemble member only
+                              model_sequential = private$build_member(model, idx)
+                            }
                           }
 
                           # move tensors to a common device on cpu
@@ -328,36 +345,13 @@ explainn = R6::R6Class("explainn",
 
                           # Methods: cw (default), grad, smoothgrad, intgrad, expgrad, lrp, deeplift,
                           # deepshap, shap, lime
-                          if (self$method == "cw") {
-                            result = innsight::run_cw(self$converter) # no data argument is needed
+                          if (self$model_method == "deep ensemble" && self$ensemble_num_model == 0) {
+                            # Averaged (and already rescaled) over all members
+                            self$result = private$run_ensemble_average(data, data_ref, output_scale)
+                            self$output_scale = output_scale
+                            return(invisible(NULL))
                           }
-                          if (self$method == "grad") {
-                            result = innsight::run_grad(self$converter, data)
-                          }
-                          if (self$method == "smoothgrad") {
-                            result = innsight::run_smoothgrad(self$converter, data)
-                          }
-                          if (self$method == "intgrad") {
-                            result = innsight::run_intgrad(self$converter, data)
-                          }
-                          if (self$method == "expgrad") {
-                            result = innsight::run_expgrad(self$converter, data)
-                          }
-                          if (self$method == "lrp") {
-                            result = innsight::run_lrp(self$converter, data)
-                          }
-                          if (self$method == "deeplift") {
-                            result = innsight::run_deeplift(self$converter, data)
-                          }
-                          if (self$method == "deepshap") {
-                            result = innsight::run_deepshap(self$converter, data)
-                          }
-                          if (self$method == "shap") {
-                            result = innsight::run_shap(self$converter, data, data_ref)
-                          }
-                          if (self$method == "lime") {
-                            result = innsight::run_lime(self$converter, data, data_ref)
-                          }
+                          result = private$run_method(data, data_ref)
                         }
 
                         self$result = result
@@ -499,6 +493,60 @@ explainn = R6::R6Class("explainn",
                     ),
 
                     private = list(
+                      # Mu-only surrogate of ensemble member `idx`. The container is cloned
+                      # before appending the mu head: `single_model$mlp` is the SAME live module
+                      # used by `single_model$forward()`, and `add_module()` on it would
+                      # permanently splice the mu head into the trained network's forward pass.
+                      build_member = function(model, idx) {
+                        single_model = model$model_list[[idx]]
+                        seq = single_model$mlp$clone()
+                        seq$add_module(name = "output_mu", module = single_model$mu)
+                        seq
+                      },
+
+                      # Run the selected innsight method on the current `self$converter`
+                      run_method = function(data, data_ref) {
+                        switch(self$method,
+                               cw = innsight::run_cw(self$converter),
+                               grad = innsight::run_grad(self$converter, data),
+                               smoothgrad = innsight::run_smoothgrad(self$converter, data),
+                               intgrad = innsight::run_intgrad(self$converter, data),
+                               expgrad = innsight::run_expgrad(self$converter, data),
+                               lrp = innsight::run_lrp(self$converter, data),
+                               deeplift = innsight::run_deeplift(self$converter, data),
+                               deepshap = innsight::run_deepshap(self$converter, data),
+                               shap = innsight::run_shap(self$converter, data, data_ref),
+                               lime = innsight::run_lime(self$converter, data, data_ref),
+                               stop("Unknown method: ", self$method))
+                      },
+
+                      # Average attributions over all ensemble members (`ensemble_num_model = 0`).
+                      # Each member is rescaled on its own before averaging.
+                      run_ensemble_average = function(data, data_ref, output_scale) {
+                        arrays = list()
+                        first_result = NULL
+                        is_tensor = FALSE
+                        dtype = NULL
+                        for (k in seq_along(self$converters)) {
+                          self$converter = self$converters[[k]]
+                          self$model = self$models[[k]]
+                          self$result = private$run_method(data, data_ref)
+                          private$rescale_result(data, output_scale)
+                          res = self$result$result[[1]][[1]]
+                          if (k == 1) {
+                            first_result = self$result
+                            is_tensor = inherits(res, "torch_tensor")
+                            if (is_tensor) dtype = res$dtype
+                          }
+                          arrays[[k]] = if (is_tensor) torch::as_array(res$to(device = "cpu")) else res
+                        }
+                        avg = Reduce(`+`, arrays) / length(arrays)
+                        first_result$result[[1]][[1]] = if (is_tensor) torch::torch_tensor(avg, dtype = dtype) else avg
+                        self$converter = self$converters[[1]]
+                        self$model = self$models[[1]]
+                        first_result
+                      },
+
                       # The factor |g'(z)| / (max - min) that carries the attributions of each parameter
                       # from the scaled target space to fractions of its prior range (see `run()`).
                       # Returns a matrix with one column per parameter, and either one row per sample
