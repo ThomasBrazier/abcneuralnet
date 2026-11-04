@@ -129,7 +129,7 @@ test_that("joint columns are NA, not an error, when no joint region exists", {
   sumstat = data.frame(s1 = theta$a + rnorm(200, 0, 0.1), s2 = theta$b + rnorm(200, 0, 0.1))
 
   abc = abcnn$new(theta, sumstat, sumstat[1:3, ],
-                  method = "concrete dropout", epochs = 1, num_conformal = 0,
+                  method = "concrete dropout", epochs = 1, num_conformal = 0, batch_size = 16,
                   num_posterior_samples = 10, verbose = FALSE)
   abc$fit()
   abc$predict()

@@ -1003,6 +1003,14 @@ abcnn = R6::R6Class("abcnn",
 
           # pb = txtProgressBar(min = 0, max = nrow(self$observed_adj), style = 3)
           # pb = progress_estimated(nrow(self$observed_adj))
+          # `MASS::lm.ridge` (used by `abc` for method "ridge") fails with a single
+          # summary statistic (one parameter, no original sumstats kept)
+          abc_method = self$abc_method
+          if (abc_method == "ridge" && ncol(new_sumstats_train) < 2) {
+            message("abc_method 'ridge' needs at least two summary statistics; using 'loclinear' instead.")
+            abc_method = "loclinear"
+          }
+
           for (i in cli::cli_progress_along(1:nrow(self$observed_adj))) {
             # setTxtProgressBar(pb, i)
             # pb$tick()$print()
@@ -1011,7 +1019,7 @@ abcnn = R6::R6Class("abcnn",
                                self$theta_adj,
                                new_sumstats_train,
                                tol = self$tol,
-                               method = self$abc_method)})
+                               method = abc_method)})
 
             if (self$abc_method == "rejection") {
               mc_samples[,i,] = abc_res$unadj.values

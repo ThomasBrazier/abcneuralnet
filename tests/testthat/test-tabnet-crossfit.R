@@ -14,7 +14,7 @@ test_that("tabnet-abc cross-fits reference-table summaries", {
   m$fit()
 
   expect_length(m$fitted_folds, 3)
-  expect_equal(dim(m$tabnet_oof), c(m$n_train, 2))
+  expect_equal(dim(m$tabnet_oof), c(n, 2))  # cross-fit over all simulations
   expect_false(anyNA(m$tabnet_oof))
 
   m$predict()
