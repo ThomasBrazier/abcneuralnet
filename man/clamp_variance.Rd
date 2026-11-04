@@ -2,18 +2,18 @@
 % Please edit documentation in R/utils.R
 \name{clamp_variance}
 \alias{clamp_variance}
-\title{Clamp a variance computed as E\link{X^2} - E\link{X}^2 to be non-negative}
+\title{Clamp a variance computed as \eqn{E(X^2) - E(X)^2} to be non-negative}
 \usage{
 clamp_variance(x)
 }
 \arguments{
-\item{x}{a tensor, a variance computed via the \code{E[X^2] - E[X]^2} identity}
+\item{x}{a tensor, a variance computed via the \code{E(X^2) - E(X)^2} identity}
 }
 \value{
 \code{x} clamped elementwise to be \verb{>= 0}
 }
 \description{
-\code{E[X^2] - E[X]^2} is analytically always non-negative, but computing it this
+\code{E(X^2) - E(X)^2} is analytically always non-negative, but computing it this
 way subtracts two independently-rounded floating point values, so the
 result can undershoot zero by a tiny negative amount exactly when the true
 variance is very small (e.g. when Deep Ensemble's members closely agree).
