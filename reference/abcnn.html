@@ -610,6 +610,26 @@ The variable importances are the one computed with <code>tabnet</code>.</p></dd>
 Use <code>predictions()</code> to obtain uncertainties and credible intervals on the original parameter scale.</p></dd>
 
 
+    <dt><code>epistemic_covariance</code></dt>
+<dd><p>array <code>[n_obs, d, d]</code> of epistemic covariance matrices (scaled space)</p></dd>
+
+
+    <dt><code>aleatoric_covariance</code></dt>
+<dd><p>array <code>[n_obs, d, d]</code> of aleatoric covariance matrices (diagonal, scaled space)</p></dd>
+
+
+    <dt><code>overall_covariance</code></dt>
+<dd><p>array <code>[n_obs, d, d]</code>, sum of the epistemic and aleatoric covariances</p></dd>
+
+
+    <dt><code>joint_epistemic_conformal_quantile</code></dt>
+<dd><p>scalar conformal quantile of the joint (Mahalanobis) score based on the epistemic covariance</p></dd>
+
+
+    <dt><code>joint_overall_conformal_quantile</code></dt>
+<dd><p>scalar conformal quantile of the joint (Mahalanobis) score based on the overall covariance</p></dd>
+
+
     <dt><code>epistemic_conformal_quantile</code></dt>
 <dd><p>conformal quantile of epistemic uncertainty calibrated with conformal prediction</p></dd>
 
@@ -682,6 +702,7 @@ Use <code>predictions()</code> to obtain uncertainties and credible intervals on
 <li><p><a href="#method-abcnn-predict"><code>abcnn$predict()</code></a></p></li>
 <li><p><a href="#method-abcnn-dataloader"><code>abcnn$dataloader()</code></a></p></li>
 <li><p><a href="#method-abcnn-conformal_prediction"><code>abcnn$conformal_prediction()</code></a></p></li>
+<li><p><a href="#method-abcnn-joint_predictions"><code>abcnn$joint_predictions()</code></a></p></li>
 <li><p><a href="#method-abcnn-predictions"><code>abcnn$predictions()</code></a></p></li>
 <li><p><a href="#method-abcnn-summary"><code>abcnn$summary()</code></a></p></li>
 <li><p><a href="#method-abcnn-plot_training"><code>abcnn$plot_training()</code></a></p></li>
@@ -720,7 +741,7 @@ Use <code>predictions()</code> to obtain uncertainties and credible intervals on
 <span>  l2_weight_decay <span class="op">=</span> <span class="fl">1e-05</span>,</span>
 <span>  variance_clamping <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="op">-</span><span class="fl">1e+15</span>, <span class="fl">1e+15</span><span class="op">)</span>,</span>
 <span>  loss <span class="op">=</span> <span class="fu">torch</span><span class="fu">::</span><span class="fu"><a href="https://torch.mlverse.org/docs/reference/nn_mse_loss.html" class="external-link">nn_mse_loss</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  abc_method <span class="op">=</span> <span class="st">"loclinear"</span>,</span>
+<span>  abc_method <span class="op">=</span> <span class="st">"ridge"</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">0.1</span>,</span>
 <span>  abc_keep_original_sumstats <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  num_posterior_samples <span class="op">=</span> <span class="fl">1000</span>,</span>
@@ -900,13 +921,61 @@ Conformal prediction is also performed at this step on an independent calibratio
 
 </div>
 
+<p></p><hr><a id="method-abcnn-joint_predictions"></a><div class="section">
+<h3 id="abcnn-joint-predictions-"><code>abcnn$joint_predictions()</code><a class="anchor" aria-label="anchor" href="#abcnn-joint-predictions-"></a></h3>
+<p>Joint conformal region for all the parameters</p><div class="section">
+<h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">joint_predictions</span><span class="op">(</span>type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"overall"</span>, <span class="st">"epistemic"</span><span class="op">)</span>, theta_true <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div><p></p></div>
+</div><p></p><div class="section">
+<h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>type</code></dt>
+<dd><p><code>"overall"</code> (default) or <code>"epistemic"</code></p></dd>
+
+      <dt><code>theta_true</code></dt>
+<dd><p>optional matrix/data frame (samples x parameters, original scale, same
+columns as <code>theta</code>) of true values. When given, the column <code>covered</code> tells if
+each true vector lies in the ellipsoid. Membership is evaluated in the scaled space,
+where the region was calibrated.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
+<p>The region for observed sample <code>x</code> is the ellipsoid
+<code>{theta : (theta - mu)' V(x)^-1 (theta - mu) &lt;= q^2}</code> in the scaled space,
+where <code>q</code> is the joint conformal quantile (<code>joint_overall_conformal_quantile</code>
+or <code>joint_epistemic_conformal_quantile</code>). It has marginal coverage
+of at least <code>credible_interval_p</code> for the whole parameter vector (not
+conditional on <code>x</code>). <code>V(x)</code> combines the full epistemic covariance of the
+parameters with a diagonal aleatoric part.</p>
+</div><p></p><div class="section">
+<h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
+<p>a <code>data.frame</code> with one row per observed sample: <code>sample</code>, <code>mahalanobis</code>
+(score of <code>theta_true</code>, if provided), <code>covered</code> (if provided), and for each parameter
+the <code>&lt;name&gt;_box_lower</code> / <code>&lt;name&gt;_box_upper</code> bounds of the smallest axis-aligned
+box containing the ellipsoid (original scale, not clipped to the prior).</p>
+</div>
+
+</div>
+
 <p></p><hr><a id="method-abcnn-predictions"></a><div class="section">
 <h3 id="abcnn-predictions-"><code>abcnn$predictions()</code><a class="anchor" aria-label="anchor" href="#abcnn-predictions-"></a></h3>
 <p>Returns a tidy data frame with predictions, uncertainties and credible intervals</p><div class="section">
-<h4 id="usage-5">Usage<a class="anchor" aria-label="anchor" href="#usage-5"></a></h4>
-<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">predictions</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
+<h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
+<p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">predictions</span><span class="op">(</span>clip_to_prior <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
+<h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
+<p></p><div class="arguments"><dl><dt><code>clip_to_prior</code></dt>
+<dd><p>logical (default <code>TRUE</code>). Whether the six interval-endpoint
+columns (<code>epistemic_conformal_lower/upper</code>, <code>overall_conformal_lower/upper</code>,
+<code>posterior_lower_ci</code>/<code>posterior_upper_ci</code>) are clipped to <code>[prior_lower, prior_upper]</code>
+(the empirical min/max of the training simulations, i.e. <code>self$prior_lower</code>/
+<code>self$prior_upper</code>), per parameter. See <code>Details</code>.</p></dd>
+
+
+</dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p>All quantities are returned on the original parameter scale.</p>
 <p>Credible intervals are returned as explicit <code>lower</code>/<code>upper</code> bounds rather
 than as a half-width around the mean. The bounds are built in the scaled
@@ -914,8 +983,24 @@ space in which the network was trained, and only then mapped back one
 endpoint at a time. Because every scaling method is monotone increasing,
 this preserves the conformal coverage guarantee exactly. It also means
 that under the non-linear <code>log</code> and <code>logit</code> scalings the intervals are
-asymmetric around <code>predictive_mean</code>, and that they always stay within the
-support implied by the scaling.</p>
+asymmetric around <code>predictive_mean</code>.</p>
+<p>Since a parameter lies almost surely within its prior support, intersecting
+an interval with that support never reduces its coverage, and only removes
+impossible values (e.g. a negative lower bound for a <code>minmax</code>-scaled rate).
+When <code>clip_to_prior = TRUE</code> (the default), the six interval-endpoint columns
+listed below are clipped this way; the unclipped values are always kept
+available under a <code>_raw</code> suffix (e.g. <code>overall_conformal_lower_raw</code>) for
+diagnostics. <code>predictive_mean</code> and <code>posterior_median</code> are never clipped: the
+coverage argument applies to intervals, not point estimates, and a point
+estimate that falls outside the prior support is itself a useful signal of
+a poorly calibrated model that clipping would otherwise hide. One
+consequence: if that happens, a clipped interval may no longer bracket the
+(unclipped) point estimate — again, a diagnostic to investigate, not a bug.
+Note also that <code>prior_lower</code>/<code>prior_upper</code> are the <em>empirical</em> min/max of
+the training simulations, not necessarily the analytically exact prior
+bounds, so this is coverage-preserving up to the (typically negligible, for
+a realistically sized reference table) chance that a held-out true value
+falls outside the observed training range.</p>
 <p>The columns returned are:</p><ul><li><p><code>sample</code> index of the observed sample</p></li>
 <li><p><code>parameter</code> name of the parameter</p></li>
 <li><p><code>predictive_mean</code> the point estimate</p></li>
@@ -929,6 +1014,10 @@ credible interval based on the epistemic uncertainty alone</p></li>
 credible interval based on the overall uncertainty</p></li>
 <li><p><code>posterior_median</code>, <code>posterior_lower_ci</code>, <code>posterior_upper_ci</code> quantiles of
 the sampled posterior (<code>NA</code> for <code>deep ensemble</code>, which does not draw posterior samples)</p></li>
+<li><p><code>epistemic_conformal_lower_raw</code>, <code>epistemic_conformal_upper_raw</code>,
+<code>overall_conformal_lower_raw</code>, <code>overall_conformal_upper_raw</code>,
+<code>posterior_lower_ci_raw</code>, <code>posterior_upper_ci_raw</code> the same six interval
+endpoints above, always unclipped, regardless of <code>clip_to_prior</code></p></li>
 </ul><p>The four conformal columns are <code>NA</code> for <code>tabnet-abc</code>, which does not
 support conformal prediction; use the posterior quantile columns instead.
 For <code>monte carlo dropout</code> the overall uncertainty reduces to the
@@ -939,7 +1028,7 @@ back-transform of the mean computed in the scaled space. By Jensen's
 inequality it is a median-like point estimate rather than the posterior
 mean on the original scale.</p>
 </div><p></p><div class="section">
-<h4 id="returns">Returns<a class="anchor" aria-label="anchor" href="#returns"></a></h4>
+<h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
 <p>a <code>data.frame</code> with one row per observed sample and per parameter</p>
 </div>
 
@@ -948,7 +1037,7 @@ mean on the original scale.</p>
 <p></p><hr><a id="method-abcnn-summary"></a><div class="section">
 <h3 id="abcnn-summary-"><code>abcnn$summary()</code><a class="anchor" aria-label="anchor" href="#abcnn-summary-"></a></h3>
 <p>Print a summary of the <code>abcnn</code> object</p><div class="section">
-<h4 id="usage-6">Usage<a class="anchor" aria-label="anchor" href="#usage-6"></a></h4>
+<h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">summary</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
@@ -957,10 +1046,10 @@ mean on the original scale.</p>
 <p></p><hr><a id="method-abcnn-plot_training"></a><div class="section">
 <h3 id="abcnn-plot-training-"><code>abcnn$plot_training()</code><a class="anchor" aria-label="anchor" href="#abcnn-plot-training-"></a></h3>
 <p>Plot the training curves (training/validation)</p><div class="section">
-<h4 id="usage-7">Usage<a class="anchor" aria-label="anchor" href="#usage-7"></a></h4>
+<h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">plot_training</span><span class="op">(</span>discard_first <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-2">Arguments<a class="anchor" aria-label="anchor" href="#arguments-2"></a></h4>
+<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>discard_first</code></dt>
 <dd><p>Discard the first epoch, as it may have a large loss compared to next ones (for plotting only)</p></dd>
 
@@ -973,29 +1062,36 @@ mean on the original scale.</p>
 <p></p><hr><a id="method-abcnn-plot_prediction"></a><div class="section">
 <h3 id="abcnn-plot-prediction-"><code>abcnn$plot_prediction()</code><a class="anchor" aria-label="anchor" href="#abcnn-plot-prediction-"></a></h3>
 <p>Plot predicted values and their credible intervals</p><div class="section">
-<h4 id="usage-8">Usage<a class="anchor" aria-label="anchor" href="#usage-8"></a></h4>
+<h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">plot_prediction</span><span class="op">(</span></span>
 <span>  uncertainty_type <span class="op">=</span> <span class="st">"conformal"</span>,</span>
 <span>  epistemic_uncertainty <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  plot_type <span class="op">=</span> <span class="st">"line"</span></span>
+<span>  plot_type <span class="op">=</span> <span class="st">"line"</span>,</span>
+<span>  clip_to_prior <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-3">Arguments<a class="anchor" aria-label="anchor" href="#arguments-3"></a></h4>
+<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>uncertainty_type</code></dt>
 <dd><p>The type of uncertainty to plot, whether <code>conformal</code> credible intervals (default),
 the <code>uncertainty</code> estimated (square root of the variance) or the <code>posterior quantile</code>, that are credible intervals
 computed on the distribution of posteriors.
 The <code>conformal</code> and <code>posterior quantile</code> bounds are obtained by transforming the interval endpoints back to the
-original scale, so they are exact under any scaling method and always remain within the support of the parameter.
-The <code>uncertainty</code> band is a symmetric <code>mean +/- sd</code> band built from a delta-method approximation of the standard
-deviation; under the non-linear <code>log</code> and <code>logit</code> scalings it is only a local linearisation and may extend beyond
-that support.</p></dd>
+original scale, so they are exact under any scaling method. The <code>uncertainty</code> band is a symmetric <code>mean +/- sd</code>
+band built from a delta-method approximation of the standard deviation; under the non-linear <code>log</code> and <code>logit</code>
+scalings it is only a local linearisation. With <code>clip_to_prior = TRUE</code> (the default), all three bands are
+clipped to the parameter's prior support; see <code>predictions()</code>.</p></dd>
 
       <dt><code>epistemic_uncertainty</code></dt>
 <dd><p>logical. Whether to plot the epistemic uncertainty in addition to overall uncertainty.</p></dd>
 
       <dt><code>plot_type</code></dt>
 <dd><p>The type of plot, whether a <code>line</code> or <code>errorbar</code> around points</p></dd>
+
+      <dt><code>clip_to_prior</code></dt>
+<dd><p>logical (default <code>TRUE</code>). Whether the plotted bounds are clipped to
+the prior support (<code>self$prior_lower</code>/<code>self$prior_upper</code>). See <code>predictions()</code>. Applies to
+all three <code>uncertainty_type</code> values, including <code>uncertainty</code>, whose <code>mean +/- sd</code> band is
+not otherwise guaranteed to stay within that support.</p></dd>
 
 
 </dl><p></p></div>
@@ -1006,15 +1102,16 @@ that support.</p></dd>
 <p></p><hr><a id="method-abcnn-plot_posterior"></a><div class="section">
 <h3 id="abcnn-plot-posterior-"><code>abcnn$plot_posterior()</code><a class="anchor" aria-label="anchor" href="#abcnn-plot-posterior-"></a></h3>
 <p>Plot the distributions of estimates and predictions</p><div class="section">
-<h4 id="usage-9">Usage<a class="anchor" aria-label="anchor" href="#usage-9"></a></h4>
+<h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">plot_posterior</span><span class="op">(</span></span>
 <span>  sample <span class="op">=</span> <span class="fl">1</span>,</span>
 <span>  prior <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  uncertainty_type <span class="op">=</span> <span class="st">"conformal"</span>,</span>
-<span>  epistemic_uncertainty <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  epistemic_uncertainty <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  clip_to_prior <span class="op">=</span> <span class="cn">TRUE</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-4">Arguments<a class="anchor" aria-label="anchor" href="#arguments-4"></a></h4>
+<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>sample</code></dt>
 <dd><p>Index of the sample to plot</p></dd>
 
@@ -1026,13 +1123,19 @@ that support.</p></dd>
 the <code>uncertainty</code> estimated (square root of the variance) or the <code>posterior quantile</code>, that are credible intervals
 computed on the distribution of posteriors.
 The <code>conformal</code> and <code>posterior quantile</code> bounds are obtained by transforming the interval endpoints back to the
-original scale, so they are exact under any scaling method and always remain within the support of the parameter.
-The <code>uncertainty</code> band is a symmetric <code>mean +/- sd</code> band built from a delta-method approximation of the standard
-deviation; under the non-linear <code>log</code> and <code>logit</code> scalings it is only a local linearisation and may extend beyond
-that support.</p></dd>
+original scale, so they are exact under any scaling method. The <code>uncertainty</code> band is a symmetric <code>mean +/- sd</code>
+band built from a delta-method approximation of the standard deviation; under the non-linear <code>log</code> and <code>logit</code>
+scalings it is only a local linearisation. With <code>clip_to_prior = TRUE</code> (the default), all three bands are
+clipped to the parameter's prior support; see <code>predictions()</code>.</p></dd>
 
       <dt><code>epistemic_uncertainty</code></dt>
 <dd><p>logical. Whether to plot the epistemic uncertainty in addition to overall uncertainty.</p></dd>
+
+      <dt><code>clip_to_prior</code></dt>
+<dd><p>logical (default <code>TRUE</code>). Whether the plotted bounds are clipped to
+the prior support (<code>self$prior_lower</code>/<code>self$prior_upper</code>). See <code>predictions()</code>. Applies to
+all three <code>uncertainty_type</code> values, including <code>uncertainty</code>, whose <code>mean +/- sd</code> band is
+not otherwise guaranteed to stay within that support.</p></dd>
 
 
 </dl><p></p></div>
@@ -1043,10 +1146,10 @@ that support.</p></dd>
 <p></p><hr><a id="method-abcnn-draw_from_posterior"></a><div class="section">
 <h3 id="abcnn-draw-from-posterior-"><code>abcnn$draw_from_posterior()</code><a class="anchor" aria-label="anchor" href="#abcnn-draw-from-posterior-"></a></h3>
 <p>Draw random samples from the posterior distribution</p><div class="section">
-<h4 id="usage-10">Usage<a class="anchor" aria-label="anchor" href="#usage-10"></a></h4>
+<h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">draw_from_posterior</span><span class="op">(</span>n <span class="op">=</span> <span class="fl">1</span>, seed <span class="op">=</span> <span class="cn">NA</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-5">Arguments<a class="anchor" aria-label="anchor" href="#arguments-5"></a></h4>
+<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>n</code></dt>
 <dd><p>the number of samples to draw from posterior</p></dd>
 
@@ -1056,7 +1159,7 @@ that support.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
+<h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p>For every observed sample, <code>n</code> values are drawn per parameter from a
 normal distribution centred on the predictive mean, with the overall
 (aleatoric + epistemic) uncertainty as standard deviation.</p>
@@ -1065,7 +1168,7 @@ transformed back one draw at a time. As the scaling is monotone, the
 draws respect the support implied by <code>scale_target</code>, in the same way as
 the credible intervals returned by <code>predictions()</code>.</p>
 </div><p></p><div class="section">
-<h4 id="returns-1">Returns<a class="anchor" aria-label="anchor" href="#returns-1"></a></h4>
+<h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
 <p>Returns a list with one <code>data.frame</code> per observed sample, of <code>n</code>
 rows and one column per parameter, on the original parameter scale</p>
 </div>
@@ -1086,13 +1189,13 @@ and predictions on unseen pseudo-observed data (i.e. simulations)</p>
 <li><p><code>mean_epistemic_interval</code> mean epistemic conformal credible interval</p></li>
 <li><p><code>mean_overall_interval</code> mean overall conformal credible interval</p></li>
 </ul><p></p><div class="section">
-<h4 id="usage-11">Usage<a class="anchor" aria-label="anchor" href="#usage-11"></a></h4>
+<h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">cross_validation</span><span class="op">(</span></span>
 <span>  cross_validation_param <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  cross_validation_sumstats <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-6">Arguments<a class="anchor" aria-label="anchor" href="#arguments-6"></a></h4>
+<h4 id="arguments-8">Arguments<a class="anchor" aria-label="anchor" href="#arguments-8"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>cross_validation_param</code></dt>
 <dd><p>the parameters in unseen simulations on which to compute cross-validation (if <code>cross_validation_data</code> is not provided, the function returns the <code>cross_validation_predictions</code> already computed)</p></dd>
 
@@ -1102,7 +1205,7 @@ and predictions on unseen pseudo-observed data (i.e. simulations)</p>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="returns-2">Returns<a class="anchor" aria-label="anchor" href="#returns-2"></a></h4>
+<h4 id="returns-3">Returns<a class="anchor" aria-label="anchor" href="#returns-3"></a></h4>
 <p>Returns metrics computed on the cross-validation dataset</p>
 </div>
 
@@ -1111,7 +1214,7 @@ and predictions on unseen pseudo-observed data (i.e. simulations)</p>
 <p></p><hr><a id="method-abcnn-plot_cross_validation"></a><div class="section">
 <h3 id="abcnn-plot-cross-validation-"><code>abcnn$plot_cross_validation()</code><a class="anchor" aria-label="anchor" href="#abcnn-plot-cross-validation-"></a></h3>
 <p>Plot the cross-validation scatter plot</p><div class="section">
-<h4 id="usage-12">Usage<a class="anchor" aria-label="anchor" href="#usage-12"></a></h4>
+<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">plot_cross_validation</span><span class="op">(</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div>
 
@@ -1120,10 +1223,10 @@ and predictions on unseen pseudo-observed data (i.e. simulations)</p>
 <p></p><hr><a id="method-abcnn-clone"></a><div class="section">
 <h3 id="abcnn-clone-"><code>abcnn$clone()</code><a class="anchor" aria-label="anchor" href="#abcnn-clone-"></a></h3>
 <p>The objects of this class are cloneable with this method.</p><div class="section">
-<h4 id="usage-13">Usage<a class="anchor" aria-label="anchor" href="#usage-13"></a></h4>
+<h4 id="usage-14">Usage<a class="anchor" aria-label="anchor" href="#usage-14"></a></h4>
 <p></p><div class="r"><div class="sourceCode"><pre><code><span><span class="va">abcnn</span><span class="op">$</span><span class="fu">clone</span><span class="op">(</span>deep <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div><p></p></div>
 </div><p></p><div class="section">
-<h4 id="arguments-7">Arguments<a class="anchor" aria-label="anchor" href="#arguments-7"></a></h4>
+<h4 id="arguments-9">Arguments<a class="anchor" aria-label="anchor" href="#arguments-9"></a></h4>
 <p></p><div class="arguments"><dl><dt><code>deep</code></dt>
 <dd><p>Whether to make a deep clone.</p></dd>
 

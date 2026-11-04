@@ -41,6 +41,13 @@ package, that is part of the R torch ecosystem. These methods are:
 
 See `https://bips-hb.github.io/innsight/` for details.
 
+For `monte carlo dropout`, `gaussian monte carlo dropout`,
+`concrete dropout` and `deep ensemble`, attributions explain the mean
+(mu) prediction head only. The aleatoric log-variance head is never
+explained: a summary statistic with a low importance score for the mean
+can still be the one driving a high aleatoric uncertainty for that
+sample, and this method will not surface that.
+
 The network is trained on scaled targets (see `scale_target` in
 `abcnn`), so raw attributions are expressed in units of the scaled
 target, which differ between parameters and between scaling methods. By
@@ -72,7 +79,8 @@ See the `output_scale` argument of `run()`.
 
 - `ensemble_num_model`:
 
-  index of the model when the network is a deep ensemble
+  index of the (single) ensemble member explained when the network is a
+  deep ensemble; results are not averaged across members
 
 - `scale_input`:
 
@@ -115,8 +123,8 @@ See the `output_scale` argument of `run()`.
 
 - `ensemble_num_model`:
 
-  index of the model to explain in Deep Ensemble (default is first
-  model)
+  index of the single ensemble member explained in Deep Ensemble
+  (default is first model); results are not averaged across members
 
 - `scale_input`:
 
@@ -194,8 +202,8 @@ Create a new `explainn` object
 
 - `ensemble_num_model`:
 
-  index of the model to explain in Deep Ensemble (default is first
-  model)
+  index of the single ensemble member to explain in Deep Ensemble
+  (default is first model); results are not averaged across members
 
 ------------------------------------------------------------------------
 
@@ -271,6 +279,24 @@ The method is run on a `data` object (see `innsight` manual)
   - `none`: raw attributions of the network output, i.e. on the *scaled*
     target space. These are not comparable across parameters with
     different `scale_target` or ranges.
+
+#### Details
+
+The network predicts the scaled target `z = f(x)`, and the parameter is
+`theta = g(z)`, with `g` the backward transform of
+[`scaler()`](https://thomasbrazier.github.io/abcneuralnet/reference/scaler.md).
+By the chain rule `d theta / dx = g'(z) * dz / dx`, so `prior_range`
+multiplies the attributions of each parameter by `|g'(z)| / (max - min)`
+(see
+[`scaler_grad()`](https://thomasbrazier.github.io/abcneuralnet/reference/scaler_grad.md)).
+The factor is constant, and the rescaling exact, for the affine scalings
+(`none`, `minmax`, `robustscaler`, `normalization`). For `log` and
+`logit` it is a local linearisation evaluated at each sample's
+prediction; for `cw`, which uses no data, it is evaluated at the median
+of the scaled training targets instead. With `relative`, the factor
+`g'(z)` is shared by all summary statistics of a sample and cancels out,
+so gradient-based results are invariant to `scale_target` without
+linearisation.
 
 ------------------------------------------------------------------------
 

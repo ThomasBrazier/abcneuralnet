@@ -53,7 +53,15 @@
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>a <code>data.frame</code> with sample sizes</p>
+    <p>a <code>data.frame</code> with one row per sample set, an integer <code>Size</code> column
+and a <code>Proportion</code> column that is <code>NA</code> for the sets which are not defined as
+a proportion of the simulations</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>The sizes are the ones the <code><a href="https://torch.mlverse.org/docs/reference/dataloader.html" class="external-link">dataloader()</a></code> method builds: the evaluation and
+testing sets are proportions of all the simulations, and the training set is
+whatever is left once they and the conformal calibration set are taken out.</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

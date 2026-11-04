@@ -68,6 +68,11 @@ and to interpret properly the output of the model.</p>
 <li><p>Local interpretable model-agnostic explanations (LIME)</p></li>
 <li><p>Shapley values (SHAP)</p></li>
 </ul><p>See <code>https://bips-hb.github.io/innsight/</code> for details.</p>
+<p>For <code>monte carlo dropout</code>, <code>gaussian monte carlo dropout</code>, <code>concrete dropout</code> and
+<code>deep ensemble</code>, attributions explain the mean (mu) prediction head only. The aleatoric
+log-variance head is never explained: a summary statistic with a low importance score for
+the mean can still be the one driving a high aleatoric uncertainty for that sample, and this
+method will not surface that.</p>
 <p>The network is trained on scaled targets (see <code>scale_target</code> in <code>abcnn</code>), so raw attributions
 are expressed in units of the scaled target, which differ between parameters and between scaling
 methods. By default, <code>run()</code> rescales them to a common scale, the fraction of each parameter's
@@ -98,7 +103,7 @@ prior range, so that they are comparable across parameters. See the <code>output
 
 
 <dt><code>ensemble_num_model</code></dt>
-<dd><p>index of the model when the network is a deep ensemble</p></dd>
+<dd><p>index of the (single) ensemble member explained when the network is a deep ensemble; results are not averaged across members</p></dd>
 
 
 <dt><code>scale_input</code></dt>
@@ -141,7 +146,7 @@ prior range, so that they are comparable across parameters. See the <code>output
 
 
     <dt><code>ensemble_num_model</code></dt>
-<dd><p>index of the model to explain in Deep Ensemble (default is first model)</p></dd>
+<dd><p>index of the single ensemble member explained in Deep Ensemble (default is first model); results are not averaged across members</p></dd>
 
 
     <dt><code>scale_input</code></dt>
@@ -201,7 +206,7 @@ prior range, so that they are comparable across parameters. See the <code>output
 <dd><p>the explainability method to use (see <code>innsight</code> for details) (defauls is <code>cw</code>)</p></dd>
 
       <dt><code>ensemble_num_model</code></dt>
-<dd><p>index of the model to explain in Deep Ensemble (default is first model)</p></dd>
+<dd><p>index of the single ensemble member to explain in Deep Ensemble (default is first model); results are not averaged across members</p></dd>
 
 
 </dl><p></p></div>
@@ -246,7 +251,6 @@ Note: For the model-agnostic methods, only models with a single input and output
       <dt><code>method</code></dt>
 <dd><p>The method to run. Change the method specified in <code>new()</code></p></dd>
 
-
       <dt><code>output_scale</code></dt>
 <dd><p>The scale on which attributions are reported, so that they are
 comparable across parameters whatever their <code>scale_target</code> (ignored for Tabnet-ABC):</p><ul><li><p><code>prior_range</code> (default): the change in each parameter, expressed as a fraction of the
@@ -261,6 +265,18 @@ These are not comparable across parameters with different <code>scale_target</co
 
 
 </dl><p></p></div>
+</div><p></p><div class="section">
+<h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
+<p>The network predicts the scaled target <code>z = f(x)</code>, and the parameter is <code>theta = g(z)</code>,
+with <code>g</code> the backward transform of <code><a href="scaler.html">scaler()</a></code>. By the chain rule
+<code>d theta / dx = g'(z) * dz / dx</code>, so <code>prior_range</code> multiplies the attributions of each
+parameter by <code>|g'(z)| / (max - min)</code> (see <code><a href="scaler_grad.html">scaler_grad()</a></code>). The factor is constant, and the
+rescaling exact, for the affine scalings (<code>none</code>, <code>minmax</code>, <code>robustscaler</code>,
+<code>normalization</code>). For <code>log</code> and <code>logit</code> it is a local linearisation evaluated at each
+sample's prediction; for <code>cw</code>, which uses no data, it is evaluated at the median of the
+scaled training targets instead. With <code>relative</code>, the factor <code>g'(z)</code> is shared by all
+summary statistics of a sample and cancels out, so gradient-based results are invariant
+to <code>scale_target</code> without linearisation.</p>
 </div>
 
 </div>
@@ -278,7 +294,7 @@ These are not comparable across parameters with different <code>scale_target</co
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="details-1">Details<a class="anchor" aria-label="anchor" href="#details-1"></a></h4>
+<h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
 <p>Note that when the <code>abcnn</code> model is <code>tabnet-abc</code>, <code>get_result()</code> returns importances weigths of the fitted model.</p>
 </div>
 
@@ -308,7 +324,7 @@ or <code>steps</code> for one heatmap at each mask step.</p></dd>
 
 </dl><p></p></div>
 </div><p></p><div class="section">
-<h4 id="details-2">Details<a class="anchor" aria-label="anchor" href="#details-2"></a></h4>
+<h4 id="details-3">Details<a class="anchor" aria-label="anchor" href="#details-3"></a></h4>
 <p>Note that when the <code>abcnn</code> model is <code>tabnet-abc</code>, <code><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot()</a></code> returns the <code>autoplot()</code> function on the results of the <code>tabnet</code> model.</p>
 </div>
 

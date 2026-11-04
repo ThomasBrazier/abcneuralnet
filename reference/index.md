@@ -8,8 +8,17 @@
   An `abcnn` R6 class object for parameter inference with Bayesian
   Neural Networks and Approximate Bayesian Computation
 
+- [`clamp_variance()`](https://thomasbrazier.github.io/abcneuralnet/reference/clamp_variance.md)
+  : Clamp a variance computed as \\E(X^2) - E(X)^2\\ to be non-negative
+
+- [`clip_to_prior_support()`](https://thomasbrazier.github.io/abcneuralnet/reference/clip_to_prior_support.md)
+  : Clip credible interval endpoints to the empirical prior support
+
 - [`cross_val()`](https://thomasbrazier.github.io/abcneuralnet/reference/cross_val.md)
   : Cross-validation metrics between ground truth and predictions
+
+- [`diag_covariance()`](https://thomasbrazier.github.io/abcneuralnet/reference/diag_covariance.md)
+  : Diagonal covariance array from per-parameter variances
 
 - [`explainn`](https://thomasbrazier.github.io/abcneuralnet/reference/explainn.md)
   :
@@ -34,6 +43,12 @@
 
 - [`log1pexp()`](https://thomasbrazier.github.io/abcneuralnet/reference/log1pexp.md)
   : Compute the log1pexp trick
+
+- [`mahalanobis_scores()`](https://thomasbrazier.github.io/abcneuralnet/reference/mahalanobis_scores.md)
+  : Mahalanobis conformal scores
+
+- [`mc_covariance()`](https://thomasbrazier.github.io/abcneuralnet/reference/mc_covariance.md)
+  : Epistemic covariance matrices from Monte Carlo draws of the mean
 
 - [`samples_abcnn()`](https://thomasbrazier.github.io/abcneuralnet/reference/samples_abcnn.md)
   :

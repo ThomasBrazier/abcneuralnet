@@ -6,7 +6,10 @@
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/authors.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/index.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/abcnn.html</loc></url>
+<url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/clamp_variance.html</loc></url>
+<url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/clip_to_prior_support.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/cross_val.html</loc></url>
+<url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/diag_covariance.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/explainn.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/hyperparams_abcnn.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/index.html</loc></url>
@@ -14,6 +17,8 @@
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/inv_logit_grad.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/load_abcnn.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/log1pexp.html</loc></url>
+<url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/mahalanobis_scores.html</loc></url>
+<url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/mc_covariance.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/samples_abcnn.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/save_abcnn.html</loc></url>
 <url><loc>https://thomasbrazier.github.io/abcneuralnet/reference/scaler.html</loc></url>

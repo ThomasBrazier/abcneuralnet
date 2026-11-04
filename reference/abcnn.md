@@ -623,6 +623,29 @@ Sinica*, 1595–1618.
   scaled space. Use `predictions()` to obtain uncertainties and credible
   intervals on the original parameter scale.
 
+- `epistemic_covariance`:
+
+  array `[n_obs, d, d]` of epistemic covariance matrices (scaled space)
+
+- `aleatoric_covariance`:
+
+  array `[n_obs, d, d]` of aleatoric covariance matrices (diagonal,
+  scaled space)
+
+- `overall_covariance`:
+
+  array `[n_obs, d, d]`, sum of the epistemic and aleatoric covariances
+
+- `joint_epistemic_conformal_quantile`:
+
+  scalar conformal quantile of the joint (Mahalanobis) score based on
+  the epistemic covariance
+
+- `joint_overall_conformal_quantile`:
+
+  scalar conformal quantile of the joint (Mahalanobis) score based on
+  the overall covariance
+
 - `epistemic_conformal_quantile`:
 
   conformal quantile of epistemic uncertainty calibrated with conformal
@@ -699,6 +722,8 @@ Sinica*, 1595–1618.
 
 - [`abcnn$conformal_prediction()`](#method-abcnn-conformal_prediction)
 
+- [`abcnn$joint_predictions()`](#method-abcnn-joint_predictions)
+
 - [`abcnn$predictions()`](#method-abcnn-predictions)
 
 - [`abcnn$summary()`](#method-abcnn-summary)
@@ -750,7 +775,7 @@ Create a new `abcnn` object
       l2_weight_decay = 1e-05,
       variance_clamping = c(-1e+15, 1e+15),
       loss = torch::nn_mse_loss(),
-      abc_method = "loclinear",
+      abc_method = "ridge",
       tol = 0.1,
       abc_keep_original_sumstats = FALSE,
       num_posterior_samples = 1000,
@@ -983,6 +1008,48 @@ Estimate a calibrated credible interval with Conformal Prediction
 
 ------------------------------------------------------------------------
 
+### `abcnn$joint_predictions()`
+
+Joint conformal region for all the parameters
+
+#### Usage
+
+    abcnn$joint_predictions(type = c("overall", "epistemic"), theta_true = NULL)
+
+#### Arguments
+
+- `type`:
+
+  `"overall"` (default) or `"epistemic"`
+
+- `theta_true`:
+
+  optional matrix/data frame (samples x parameters, original scale, same
+  columns as `theta`) of true values. When given, the column `covered`
+  tells if each true vector lies in the ellipsoid. Membership is
+  evaluated in the scaled space, where the region was calibrated.
+
+#### Details
+
+The region for observed sample `x` is the ellipsoid
+`{theta : (theta - mu)' V(x)^-1 (theta - mu) <= q^2}` in the scaled
+space, where `q` is the joint conformal quantile
+(`joint_overall_conformal_quantile` or
+`joint_epistemic_conformal_quantile`). It has marginal coverage of at
+least `credible_interval_p` for the whole parameter vector (not
+conditional on `x`). `V(x)` combines the full epistemic covariance of
+the parameters with a diagonal aleatoric part.
+
+#### Returns
+
+a `data.frame` with one row per observed sample: `sample`, `mahalanobis`
+(score of `theta_true`, if provided), `covered` (if provided), and for
+each parameter the `<name>_box_lower` / `<name>_box_upper` bounds of the
+smallest axis-aligned box containing the ellipsoid (original scale, not
+clipped to the prior).
+
+------------------------------------------------------------------------
+
 ### `abcnn$predictions()`
 
 Returns a tidy data frame with predictions, uncertainties and credible
@@ -990,7 +1057,18 @@ intervals
 
 #### Usage
 
-    abcnn$predictions()
+    abcnn$predictions(clip_to_prior = TRUE)
+
+#### Arguments
+
+- `clip_to_prior`:
+
+  logical (default `TRUE`). Whether the six interval-endpoint columns
+  (`epistemic_conformal_lower/upper`, `overall_conformal_lower/upper`,
+  `posterior_lower_ci`/`posterior_upper_ci`) are clipped to
+  `[prior_lower, prior_upper]` (the empirical min/max of the training
+  simulations, i.e. `self$prior_lower`/ `self$prior_upper`), per
+  parameter. See `Details`.
 
 #### Details
 
@@ -1002,8 +1080,26 @@ scaled space in which the network was trained, and only then mapped back
 one endpoint at a time. Because every scaling method is monotone
 increasing, this preserves the conformal coverage guarantee exactly. It
 also means that under the non-linear `log` and `logit` scalings the
-intervals are asymmetric around `predictive_mean`, and that they always
-stay within the support implied by the scaling.
+intervals are asymmetric around `predictive_mean`.
+
+Since a parameter lies almost surely within its prior support,
+intersecting an interval with that support never reduces its coverage,
+and only removes impossible values (e.g. a negative lower bound for a
+`minmax`-scaled rate). When `clip_to_prior = TRUE` (the default), the
+six interval-endpoint columns listed below are clipped this way; the
+unclipped values are always kept available under a `_raw` suffix (e.g.
+`overall_conformal_lower_raw`) for diagnostics. `predictive_mean` and
+`posterior_median` are never clipped: the coverage argument applies to
+intervals, not point estimates, and a point estimate that falls outside
+the prior support is itself a useful signal of a poorly calibrated model
+that clipping would otherwise hide. One consequence: if that happens, a
+clipped interval may no longer bracket the (unclipped) point estimate —
+again, a diagnostic to investigate, not a bug. Note also that
+`prior_lower`/`prior_upper` are the *empirical* min/max of the training
+simulations, not necessarily the analytically exact prior bounds, so
+this is coverage-preserving up to the (typically negligible, for a
+realistically sized reference table) chance that a held-out true value
+falls outside the observed training range.
 
 The columns returned are:
 
@@ -1030,6 +1126,12 @@ The columns returned are:
 - `posterior_median`, `posterior_lower_ci`, `posterior_upper_ci`
   quantiles of the sampled posterior (`NA` for `deep ensemble`, which
   does not draw posterior samples)
+
+- `epistemic_conformal_lower_raw`, `epistemic_conformal_upper_raw`,
+  `overall_conformal_lower_raw`, `overall_conformal_upper_raw`,
+  `posterior_lower_ci_raw`, `posterior_upper_ci_raw` the same six
+  interval endpoints above, always unclipped, regardless of
+  `clip_to_prior`
 
 The four conformal columns are `NA` for `tabnet-abc`, which does not
 support conformal prediction; use the posterior quantile columns
@@ -1084,7 +1186,8 @@ Plot predicted values and their credible intervals
     abcnn$plot_prediction(
       uncertainty_type = "conformal",
       epistemic_uncertainty = TRUE,
-      plot_type = "line"
+      plot_type = "line",
+      clip_to_prior = TRUE
     )
 
 #### Arguments
@@ -1097,11 +1200,12 @@ Plot predicted values and their credible intervals
   computed on the distribution of posteriors. The `conformal` and
   `posterior quantile` bounds are obtained by transforming the interval
   endpoints back to the original scale, so they are exact under any
-  scaling method and always remain within the support of the parameter.
-  The `uncertainty` band is a symmetric `mean +/- sd` band built from a
-  delta-method approximation of the standard deviation; under the
-  non-linear `log` and `logit` scalings it is only a local linearisation
-  and may extend beyond that support.
+  scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
+  band built from a delta-method approximation of the standard
+  deviation; under the non-linear `log` and `logit` scalings it is only
+  a local linearisation. With `clip_to_prior = TRUE` (the default), all
+  three bands are clipped to the parameter's prior support; see
+  `predictions()`.
 
 - `epistemic_uncertainty`:
 
@@ -1111,6 +1215,14 @@ Plot predicted values and their credible intervals
 - `plot_type`:
 
   The type of plot, whether a `line` or `errorbar` around points
+
+- `clip_to_prior`:
+
+  logical (default `TRUE`). Whether the plotted bounds are clipped to
+  the prior support (`self$prior_lower`/`self$prior_upper`). See
+  `predictions()`. Applies to all three `uncertainty_type` values,
+  including `uncertainty`, whose `mean +/- sd` band is not otherwise
+  guaranteed to stay within that support.
 
 ------------------------------------------------------------------------
 
@@ -1124,7 +1236,8 @@ Plot the distributions of estimates and predictions
       sample = 1,
       prior = TRUE,
       uncertainty_type = "conformal",
-      epistemic_uncertainty = TRUE
+      epistemic_uncertainty = TRUE,
+      clip_to_prior = TRUE
     )
 
 #### Arguments
@@ -1146,16 +1259,25 @@ Plot the distributions of estimates and predictions
   computed on the distribution of posteriors. The `conformal` and
   `posterior quantile` bounds are obtained by transforming the interval
   endpoints back to the original scale, so they are exact under any
-  scaling method and always remain within the support of the parameter.
-  The `uncertainty` band is a symmetric `mean +/- sd` band built from a
-  delta-method approximation of the standard deviation; under the
-  non-linear `log` and `logit` scalings it is only a local linearisation
-  and may extend beyond that support.
+  scaling method. The `uncertainty` band is a symmetric `mean +/- sd`
+  band built from a delta-method approximation of the standard
+  deviation; under the non-linear `log` and `logit` scalings it is only
+  a local linearisation. With `clip_to_prior = TRUE` (the default), all
+  three bands are clipped to the parameter's prior support; see
+  `predictions()`.
 
 - `epistemic_uncertainty`:
 
   logical. Whether to plot the epistemic uncertainty in addition to
   overall uncertainty.
+
+- `clip_to_prior`:
+
+  logical (default `TRUE`). Whether the plotted bounds are clipped to
+  the prior support (`self$prior_lower`/`self$prior_upper`). See
+  `predictions()`. Applies to all three `uncertainty_type` values,
+  including `uncertainty`, whose `mean +/- sd` band is not otherwise
+  guaranteed to stay within that support.
 
 ------------------------------------------------------------------------
 
